@@ -1,0 +1,21 @@
+[package]
+name = "bitraster"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "A desktop toolkit for bitstream inspection and frame analysis"
+repository = "https://github.com/xueweiwujxw/BitRaster"
+publish = false
+
+[lib]
+name = "bitraster"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bitraster"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
+panic = "abort"
