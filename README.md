@@ -3,80 +3,54 @@
 [![Desktop builds](https://github.com/xueweiwujxw/BitRaster/actions/workflows/desktop.yml/badge.svg)](https://github.com/xueweiwujxw/BitRaster/actions/workflows/desktop.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-007366)](LICENSE)
 
-BitRaster is a desktop bitstream viewer with a Rust analysis engine. Line up raw captures one frame per row, search across byte boundaries, and compare received bits against a known reference or a PRBS sequence.
+BitRaster is an offline Rust desktop tool for exploring bitstreams. Inspect a capture one frame per row, find synchronization words across byte boundaries, plot decoded fields and measure errors against known bits. All platforms use the same Chinese-language egui interface.
 
-BitRaster 是一款离线比特流分析工具。打开原始采集文件后，可以把每帧排成一行，在位图上观察同步字、计数器、固定字段和载荷，再回到具体偏移核对原始数据。
+BitRaster 用于离线查看和分析采集数据。可以把每帧排成一行，观察同步字、计数器、固定字段和载荷，点击曲线回到原始位偏移。普通文件首次打开使用十六进制和文本视图。
 
-![Windows desktop showing seven fields and a temperature trace in a synthetic capture](assets/windows.png)
+![BitRaster showing a 128-bit telemetry frame and its temperature trace](assets/desktop.png)
 
-## Try a capture / 快速上手
+## 安装 / Install
 
-Download a build from [Desktop actions](https://github.com/xueweiwujxw/BitRaster/actions/workflows/desktop.yml) and unpack the archive. Keep the samples folder beside the program. [Tagged releases](https://github.com/xueweiwujxw/BitRaster/releases) include SHA-256 checksums when available.
+在 [GitHub Releases](https://github.com/xueweiwujxw/BitRaster/releases/latest) 的 **Assets** 中选择系统和处理器对应的安装包。校验文件为 `SHA256SUMS`。安装包内含示例，无需另外安装 Python、浏览器或 Rust。
 
-1. Windows 双击 `bitraster.exe`，选择「打开示例」。macOS 和 Linux 点 **Sample**，选择 **Bitmap**，将 **Bits / row** 设为 128。普通文件首次打开使用十六进制和文本视图。
-2. 打开 `samples/sample-errors.bin`，查找 HEX 同步字 `D3A57C96`，允许 1 位错误。Windows 使用 Ctrl+Shift+F，其他平台用 **Find**。应找到 255 个匹配，最常见间距为 128 位。
-3. 保持 MSB 在前、关闭反相，从第 0 位与 `samples/sample-128bit.bin` 对比。全流应有 34 / 32,768 位不同。只比同步字会得到 33 / 8,192，两个分母代表不同范围。
-4. 打开 `samples/prbs15.bin`，按 128 位分帧，选择 PRBS 自动识别。预期有 99 / 65,536 个错误位、13 / 512 个错误帧。
-
-A repeating word is a framing hypothesis. Check multiple rows for drift. BER is meaningful only with a synchronized reference, a verified PRBS convention, or known bits at defined positions. Insertions and deletions require realignment. Save edited data to a new filename. Display order and inversion do not rewrite the input.
-
-## Desktops
-
-| Feature | Windows x64 / ARM64 | macOS and Linux |
+| 平台 | 选择安装包 | 安装方式 |
 | --- | --- | --- |
-| Interface | Native Win32, Chinese | Python 3 and Tk, English |
-| Hex + ASCII, bit rows, zoomable bitmap, LSB/MSB, inversion | Yes | Yes |
-| Sync search, wildcards, error tolerance, frame candidates | Yes | Yes |
-| Reference BER and PRBS | Alignment and distributions | Whole capture, equal-length aligned reference |
-| Edits | Insert, delete, replace, undo and redo | Overwrite bits, undo and redo |
-| Preferences | Global, per-document state and presets | Last mode, width, zoom, bit order and inversion |
-| Fields, plots, bookmarks, projects, data transforms, CSV and BMP export | Yes | Windows only |
+| Windows x64 / ARM64 | `windows-x64-setup.exe` 或 `windows-arm64-setup.exe` | 双击安装，开始菜单打开 BitRaster |
+| macOS 15 及以上 | Apple 芯片用 `macos-arm64.pkg`，Intel 用 `macos-x86_64.pkg` | 双击安装，在「应用程序」打开 |
+| Ubuntu x86-64 | 22.04、24.04、26.04 LTS 或 26.10 对应的 `.deb` | 在下载目录运行 `sudo apt install ./文件名.deb` |
+| Fedora x86-64 | 44 或 45 对应的 `.rpm` | `sudo dnf install ./文件名.rpm` |
+| Rocky Linux x86-64 | 8、9 或 10 对应的 `.rpm` | `sudo dnf install ./文件名.rpm` |
 
-Windows 用户可按 F1 查看[详细指南](assets/guide.txt)。配置写入当前用户的 `%LOCALAPPDATA%\BitRaster`。macOS 和 Linux 使用 `$XDG_CONFIG_HOME/bitraster/view.json`，缺省路径是 `~/.config/bitraster/view.json`。两个界面共用 Rust 核心，便携界面只通过本地管道请求当前视口和分析结果。
+Choose the installer for your architecture and distribution. Windows installers are unsigned. The macOS app is ad hoc signed. Its installer has no Developer ID signature or notarization. Local policies may block these packages. Verify the checksum before installation. Linux packages require a graphical session and a working OpenGL driver.
 
-![Linux desktop showing a hexadecimal capture with bit addresses](assets/linux.png)
+卸载可使用 Windows「已安装的应用」、将 macOS 应用移到废纸篓，或在 Linux 使用 `sudo apt remove bitraster`、`sudo dnf remove bitraster`。用户配置单独保存。
 
-## Install and build
+## 快速上手 / First capture
 
-Use Rust 1.85 or later, edition 2021. The Rust crate has no third-party dependencies. For desktop use, install the appropriate runtime first.
+1. 「帮助 → 打开遥测示例」载入 128 位帧和 7 个字段。在底部点「温度」，点击曲线可跳转到对应帧。
+2. 拖入普通文件，按 Ctrl+1 切换到比特位图。直接输入每行位数，选择 1 至 24 px/bit 的缩放档位。双击某一位设为行首。Ctrl+G 可选择十六进制字节.位、十进制字节.位或十进制位。macOS 用 Command 替代 Ctrl。
+3. Ctrl+F 查找，F4 从选区定义字段，F2 编辑，Ctrl+Z 撤销，Ctrl+Shift+S 另存数据。原始文件不会被覆盖。F6 开关分析区，F1 打开[可搜索的指南](assets/guide.txt)。
+4. 「设置 → 偏好设置」可以控制启动恢复、最近记录和按文件记忆。Windows 使用 `%LOCALAPPDATA%\BitRaster\settings.v1`。macOS 和 Linux 使用 `$XDG_CONFIG_HOME/bitraster/settings.v1`，默认在 `~/.config/bitraster/`。旧版 macOS 和 Linux 的 view.json 不自动迁移。工程文件引用原始数据，请一同保留。
 
-| System | Runtime and build requirements |
-| --- | --- |
-| Windows | The packaged executable uses system fonts. For Chinese labels install a Simplified Chinese font such as Microsoft YaHei or Noto Sans CJK SC. Building needs Visual Studio C++ Build Tools and Windows SDK. |
-| macOS | Install Python 3 with Tk from [python.org](https://www.python.org/downloads/macos/) and Xcode Command Line Tools for compilation. Packaged apps are unsigned. |
-| Ubuntu | `sudo apt install build-essential python3 python3-tk` |
-| Fedora and Rocky | `sudo dnf install gcc python3 python3-tkinter` |
+## 验证分析结果 / Reproducible examples
 
-```sh
-cargo test --locked --tests
-cargo build --release --locked
-cargo run --release --locked -- samples/telemetry.bin
-```
+使用[合成示例](samples)，从第 0 位开始，每帧 128 位，高位在前，关闭反相。
 
-On Unix, set `BITRASTER_PYTHON` to the absolute Python interpreter path if needed. Run `target/release/bitraster --smoke-test` in a graphical session to exercise both rendering modes, search, editing and measurements. On macOS, run `bash scripts/macos.sh local` after building to package the app.
+| 数据 | 操作 | 预期 |
+| --- | --- | --- |
+| sample-errors.bin | HEX 查找 D3A57C96，允许 1 位错误 | 255 处，最常见间距 128 位 |
+| sample-errors.bin | 用 sample-128bit.bin 作参考，不搜索偏移 | 34 / 32,768 位 |
+| sample-errors.bin | 只检查帧首同步码 D3A57C96 | 33 / 8,192 位 |
+| prbs15.bin | PRBS 自动识别 | 99 / 65,536 位，13 / 512 帧 |
 
-## Data and limits
+Only synchronized, known bits support a meaningful BER. A sync-word measurement covers just those positions. Check for insertions, deletions and phase shifts before comparing entire files. A candidate frame length or PRBS fit needs independent validation.
 
-- Bit addresses start at 0. In portable **Go**, enter a decimal bit offset or a hexadecimal bit offset prefixed with `0x`. Windows also accepts byte and bit pairs, for example `17.3` in decimal byte mode means bit 139.
-- The raw view reads visible byte windows. Manual row widths can exceed a million bits. Automatic frame discovery samples a bounded window and can return harmonics. The portable results list shows the first 2,000 matches and reports the full count.
-- In Windows, optional `.lp32` streams repeat an unsigned 32-bit little-endian payload length in bytes followed by that many bytes. The index allows up to four million nonempty frames. Other raw files need no header.
-- Windows project files (`.brproj`) reference local data files. Inspect paths before sharing. Templates (`.brfields`) describe fields and presets (`.brview`) store display settings.
-- All examples are synthetic. Regenerate them with `python3 scripts/generate.py`. The telemetry generator emits a sync word, counter, temperature, status, amplitude, generated payload and CRC-16.
+## Build and test
 
-## Continuous integration
+Use stable Rust (edition 2021). From the repository root run `cargo test --locked --release --tests` and `cargo run --locked --release`. The Windows backend uses wgpu and the other desktops use OpenGL. Window chrome and display scaling follow the OS. The viewer caches the visible data, draws the bitmap as a texture, and runs analysis in worker threads. Display order and inversion do not modify the input.
 
-[Desktop](.github/workflows/desktop.yml) builds and tests on pushes to main, pull requests, manual dispatch and version tags. Each target uploads its own package. A pushed `v*` tag publishes a release only after all platform jobs succeed. Maintainers can also run [Publish](.github/workflows/publish.yml) from main to release a successful build of the current commit without rebuilding it. The version comes from Cargo.toml.
-
-| Platform | Targets |
-| --- | --- |
-| Windows x64 / ARM64 | Server 2022 and windows-latest on x64, Windows 11 on ARM64 |
-| macOS | 15, macos-latest and 27 (xcode-27) on Apple silicon, 15 and 26 on Intel |
-| Ubuntu x64 | 22.04, 24.04, 26.04 LTS and 26.10 |
-| Fedora x64 | 44 and 45 |
-| Rocky Linux x64 | 8, 9 and 10 |
-
-Linux builds run in the corresponding distribution containers with an Xvfb display. Tests use the host's Rust toolchain and the container's linker, C library, Python and Tk. Windows starts the native window with the sample project. macOS tests the bundled launcher. Runner labels track GitHub-hosted images and do not certify every retail desktop OS version.
+[Desktop CI](.github/workflows/desktop.yml) builds and installs the packages on disposable runners. It opens the included project, checks both bitmap and hexadecimal rendering, then checks removal and preference retention. Linux tests use the target userspace in a container with Xvfb. Additional Windows and macOS jobs reuse the actual installers. Runner labels are test targets, not a guarantee for every GPU or desktop. The packaging scripts install and remove software and are intended for disposable CI environments.
 
 ## License
 
-[MIT](LICENSE)
+Code is licensed under [MIT](LICENSE). The bundled BitRasterSC font is a renamed subset of Noto Sans CJK SC under the [SIL Open Font License](assets/OFL.txt). To refresh the UI subset, install fontTools and the Noto Sans CJK Regular collection and run `python3 scripts/subset_font.py` before rebuilding.
