@@ -1,0 +1,51 @@
+name: Publish
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: publish-bitraster
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Select the successful main build for this exact commit
+        id: source
+        run: |
+          run=$(gh run list --workflow desktop.yml --branch main --commit "$GITHUB_SHA" --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo "No successful Desktop build for this commit"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GH_REPO/contents/Cargo.toml?ref=$GITHUB_SHA" --jq .content | base64 -d > Cargo.toml
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v6
+        with:
+          run-id: ${{ steps.source.outputs.run }}
+          github-token: ${{ github.token }}
+          path: packages
+          merge-multiple: true
+      - name: Publish verified archives
+        env:
+          TAG: ${{ steps.source.outputs.tag }}
+          BUILD: ${{ steps.source.outputs.run }}
+        run: |
+          cd packages
+          shopt -s nullglob
+          packages=(*.zip *.tar.gz)
+          expected=$(gh run view "$BUILD" --json jobs --jq '[.jobs[] | select(.conclusion == "success")] | length')
+          [[ ${#packages[@]} -eq $expected && $expected -gt 0 ]]
+          for f in *.zip; do unzip -tq "$f"; done
+          for f in *.tar.gz; do tar -tzf "$f" >/dev/null; done
+          sha256sum "${packages[@]}" > SHA256SUMS
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "BitRaster $TAG" \
+            --notes "Desktop packages from [build $BUILD]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$BUILD). Windows uses Win32. macOS and Linux require Python 3 with Tk. macOS applications are unsigned. See the [setup guide]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_SHA/README.md) for examples and runtime requirements." \
+            "${packages[@]}" SHA256SUMS

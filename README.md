@@ -22,7 +22,7 @@ A repeating word is a framing hypothesis. Check multiple rows for drift. BER is 
 
 ## Desktops
 
-| Feature | Windows x64 | macOS and Linux |
+| Feature | Windows x64 / ARM64 | macOS and Linux |
 | --- | --- | --- |
 | Interface | Native Win32, Chinese | Python 3 and Tk, English |
 | Hex + ASCII, bit rows, zoomable bitmap, LSB/MSB, inversion | Yes | Yes |
@@ -44,7 +44,7 @@ Use Rust 1.85 or later, edition 2021. The Rust crate has no third-party dependen
 | --- | --- |
 | Windows | The packaged executable uses system fonts. For Chinese labels install a Simplified Chinese font such as Microsoft YaHei or Noto Sans CJK SC. Building needs Visual Studio C++ Build Tools and Windows SDK. |
 | macOS | Install Python 3 with Tk from [python.org](https://www.python.org/downloads/macos/) and Xcode Command Line Tools for compilation. Packaged apps are unsigned. |
-| Ubuntu | `sudo apt install build-essential python3-tk` |
+| Ubuntu | `sudo apt install build-essential python3 python3-tk` |
 | Fedora and Rocky | `sudo dnf install gcc python3 python3-tkinter` |
 
 ```sh
@@ -65,12 +65,12 @@ On Unix, set `BITRASTER_PYTHON` to the absolute Python interpreter path if neede
 
 ## Continuous integration
 
-[Desktop](.github/workflows/desktop.yml) builds and tests on pushes to main, pull requests, manual dispatch and version tags. Each target uploads its own package. A pushed `v*` tag publishes a release only after all platform jobs succeed.
+[Desktop](.github/workflows/desktop.yml) builds and tests on pushes to main, pull requests, manual dispatch and version tags. Each target uploads its own package. A pushed `v*` tag publishes a release only after all platform jobs succeed. Maintainers can also run [Publish](.github/workflows/publish.yml) from main to release a successful build of the current commit without rebuilding it. The version comes from Cargo.toml.
 
 | Platform | Targets |
 | --- | --- |
-| Windows x64 | Windows Server 2022 and windows-latest |
-| macOS | 15 and macos-latest on Apple silicon, 15 and 26 on Intel |
+| Windows x64 / ARM64 | Server 2022 and windows-latest on x64, Windows 11 on ARM64 |
+| macOS | 15, macos-latest and 27 (xcode-27) on Apple silicon, 15 and 26 on Intel |
 | Ubuntu x64 | 22.04, 24.04, 26.04 LTS and 26.10 |
 | Fedora x64 | 44 and 45 |
 | Rocky Linux x64 | 8, 9 and 10 |
