@@ -17,19 +17,18 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Select the successful main build for this exact commit
         id: source
         run: |
           run=$(gh run list --workflow desktop.yml --branch main --commit "$GITHUB_SHA" --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           [[ "$run" =~ ^[0-9]+$ ]] || { echo "No successful Desktop build for this commit"; exit 1; }
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          gh api "repos/$GH_REPO/contents/Cargo.toml?ref=$GITHUB_SHA" --jq .content | base64 -d > Cargo.toml
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           run-id: ${{ steps.source.outputs.run }}
