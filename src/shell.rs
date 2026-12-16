@@ -66,7 +66,7 @@ const MENUS: &[(&str, &[(u8, &str)])] = &[
     (
         "设置",
         &[
-            (50, "偏好设置"),
+            (50, "偏好设置   Ctrl+,"),
             (51, "固定当前显示参数"),
             (52, "新文件沿用上次显示"),
             (53, "导出配置预设…"),
@@ -95,6 +95,7 @@ fn key(ctx: &Context) -> Option<u8> {
                 (C, 13),
                 (F, 30),
                 (G, 14),
+                (Comma, 50),
                 (B, 15),
                 (M, 39),
                 (D, 46),
@@ -282,7 +283,8 @@ impl App {
                         ("recent", "记录最近打开的文件", true),
                         ("resume", "启动时继续上次文件", false),
                         ("remember", "按文件记忆视图、定位、字段和书签", true),
-                        ("params", "保留查找内容", true),
+                        ("params", "保留查找内容和变换参数", true),
+                        ("window", "记住窗口大小和面板尺寸", true),
                     ] {
                         let mut v = g.flag(k, default);
                         if ui.checkbox(&mut v, s).changed() {
@@ -357,6 +359,27 @@ impl App {
         Ok(())
     }
     fn draw(&mut self, ctx: &Context) -> Res<()> {
+        let g = &mut self.store.prefs.global;
+        if g.flag("window", true) && !self.smoke {
+            let (maximized, size) = ctx.input(|i| {
+                (
+                    i.viewport().maximized.unwrap_or(false),
+                    i.viewport().inner_rect,
+                )
+            });
+            if let Some(rect) = size.filter(|r| r.width() >= 780. && r.height() >= 500.) {
+                let [w, h, _] = window_size(g);
+                let (w, h) = if maximized {
+                    (w, h)
+                } else {
+                    (rect.width(), rect.height())
+                };
+                g.set(
+                    "size",
+                    format!("{} {} {}", w.round(), h.round(), u8::from(maximized)),
+                );
+            }
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.exit {
             if self
                 .tabs
@@ -503,9 +526,9 @@ impl App {
             });
         });
         if self.sidebar && !self.tabs.is_empty() {
-            egui::SidePanel::left("files")
+            let panel = egui::SidePanel::left("files")
                 .resizable(true)
-                .default_width(176.)
+                .default_width(self.store.prefs.global.num("sidebar_width", 176, 340) as f32)
                 .width_range(112.0..=340.0)
                 .frame(egui::Frame::new().fill(PAPER).inner_margin(9))
                 .show(ctx, |ui| {
@@ -529,19 +552,27 @@ impl App {
                         }
                     });
                 });
+            self.store
+                .prefs
+                .global
+                .set("sidebar_width", panel.response.rect.width().round());
         }
         if let Some(t) = self.tabs.get_mut(self.index) {
             if t.panel != Panel::None {
-                egui::TopBottomPanel::bottom("analysis")
+                let panel = egui::TopBottomPanel::bottom("analysis")
                     .resizable(true)
                     .min_height(128.)
                     .max_height((ctx.screen_rect().height() - 220.).max(135.))
-                    .default_height(305.)
+                    .default_height(self.store.prefs.global.num("height", 305, 8192) as f32)
                     .show(ctx, |ui| {
                         if let Err(e) = t.panel(ui, &mut pick, &mut self.focus) {
                             error = Some(e)
                         }
                     });
+                self.store
+                    .prefs
+                    .global
+                    .set("height", panel.response.rect.height().round());
             }
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(Color::WHITE).inner_margin(6))

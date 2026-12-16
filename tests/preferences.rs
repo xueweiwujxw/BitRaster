@@ -151,3 +151,26 @@ fn local_file_replacement_and_corruption() {
     assert!(Store::load(&file).warning.is_none());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn migrate_last_portable_display_once() {
+    let dir = std::env::temp_dir().join(format!("br-portable-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let json = dir.join("view.json");
+    let dest = dir.join("settings.v1");
+    let source = r#"{"width": 1048577, "scale": 8, "mode": "Bitmap", "lsb": 1, "invert": 0}"#;
+    fs::write(&json, source).unwrap();
+    let mut s = Store::load(&dest);
+    let v = s.prefs.global.open_style();
+    assert_eq!(
+        (v.width, v.zoom, v.mode, v.lsb, v.invert),
+        (1048577, 5, 0, true, false)
+    );
+    s.prefs.global.set("last", style(512).encode());
+    s.flush().unwrap();
+    assert_eq!(Store::load(&dest).prefs.global.open_style().width, 512);
+    assert_eq!(fs::read_to_string(&json).unwrap(), source);
+    fs::remove_file(dest).unwrap();
+    fs::remove_file(json).unwrap();
+    fs::remove_dir(dir).unwrap();
+}

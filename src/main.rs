@@ -136,10 +136,24 @@ fn icon() -> egui::IconData {
         height: 64,
     }
 }
+fn window_size(g: &Values) -> [f32; 3] {
+    if let Some(s) = g.get("size") {
+        let mut parts = s.split_whitespace().map(str::parse::<u32>);
+        if let (Some(Ok(w @ 780..=16384)), Some(Ok(h @ 500..=16384)), Some(Ok(m @ 0..=1))) =
+            (parts.next(), parts.next(), parts.next())
+        {
+            return [w as f32, h as f32, m as f32];
+        }
+    }
+    [1360., 900., 0.]
+}
 fn main() -> eframe::Result<()> {
+    let app = App::new();
+    let [width, height, maximized] = window_size(&app.store.prefs.global);
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1360., 900.])
+            .with_inner_size([width, height])
+            .with_maximized(maximized > 0.)
             .with_min_inner_size([780., 500.])
             .with_icon(icon()),
         vsync: true,
@@ -148,9 +162,9 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "BitRaster",
         opts,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             fonts(&cc.egui_ctx);
-            Ok(Box::new(App::new()))
+            Ok(Box::new(app))
         }),
     )
 }

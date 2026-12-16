@@ -128,15 +128,18 @@ impl Tab {
                 a,
                 b,
                 c.unwrap_or(0),
-                m.num("column", 0, v.width as u64 - 1) as usize,
+                m.num("col", 0, v.width as u64 - 1) as usize,
             );
             doc.lab.fields =
                 lab::Settings::fields_from(m.get("fields").unwrap_or(""), i64::MAX as u64)
                     .unwrap_or_default();
             doc.lab.mode = m.num("layer", 0, 4) as usize;
-            doc.lab.chain = m.get("chain").unwrap_or("").into();
+            doc.lab.base = m.num("base", 0, bits.saturating_sub(1));
+            doc.lab.active =
+                m.num("active", 0, doc.lab.fields.len().saturating_sub(1) as u64) as usize;
+            doc.lab.chain = m.get("recipe").unwrap_or("").into();
             doc.lab.marks = m
-                .get("notes")
+                .get("marks")
                 .unwrap_or("")
                 .lines()
                 .filter_map(|l| {
@@ -145,14 +148,37 @@ impl Tab {
                     (k < bits).then_some((k, n.to_string()))
                 })
                 .collect();
-            if m.flag("fields_open", false) {
-                panel = Panel::Fields;
-            }
+            panel = match m.get("panel") {
+                Some("search") => Panel::Results,
+                Some("fields") => Panel::Fields,
+                Some("marks") => Panel::Marks,
+                Some("stats") => Panel::Stats,
+                Some("edit") => Panel::Edit,
+                Some("transform") => Panel::Transform,
+                Some("extract") => Panel::Extract,
+                None if m.flag("lab", false) => match m.num("page", 0, 5) {
+                    0 => Panel::Stats,
+                    1 => Panel::Fields,
+                    4 => Panel::Transform,
+                    5 => Panel::Marks,
+                    _ => Panel::Results,
+                },
+                _ => Panel::None,
+            };
         }
         let offset = OffsetFormat::ALL[v.unit].format(caret, false);
         let mut form = Form::default();
-        if let Some(word) = global.child("search").get("pattern") {
+        let search = global.child("search");
+        if let Some(word) = search.get("pattern") {
             form.word = word.to_owned();
+            form.hex = search.num("kind", 0, 2) == 0;
+            form.aligned = search.flag("aligned", false);
+            form.tol = search.num("tolerance", 0, 65536);
+            form.rows = search.num("rows", 32, i64::MAX as u64).max(3);
+            form.stable = search.num("stable", 2, i64::MAX as u64).max(1);
+        }
+        if v.mode != 0 {
+            v.stride = 1;
         }
         Ok(Self {
             doc,
@@ -275,14 +301,30 @@ impl Tab {
         let mut m = self.v.save();
         m.set("origin", self.origin);
         m.set("top", self.top);
-        m.set("column", self.col);
+        m.set("col", self.col);
         m.set("cursor", self.caret);
         m.set("fields", self.doc.lab.template());
         m.set("layer", self.doc.lab.mode);
-        m.set("chain", &self.doc.lab.chain);
-        m.set("fields_open", self.panel == Panel::Fields);
+        if store.prefs.global.flag("params", true) {
+            m.set("recipe", &self.doc.lab.chain);
+        }
+        m.set("base", self.doc.lab.base);
+        m.set("active", self.doc.lab.active);
         m.set(
-            "notes",
+            "panel",
+            match self.panel {
+                Panel::Fields => "fields",
+                Panel::Results => "search",
+                Panel::Marks => "marks",
+                Panel::Edit => "edit",
+                Panel::Stats => "stats",
+                Panel::Transform => "transform",
+                Panel::Extract => "extract",
+                Panel::None => "none",
+            },
+        );
+        m.set(
+            "marks",
             self.doc
                 .lab
                 .marks
@@ -448,10 +490,17 @@ impl App {
             t.remember(&mut self.store)
         }
         if let Some(t) = self.tabs.get(self.index) {
-            self.store.prefs.global.set("last", t.v.save().encode());
+            if !t.doc.project {
+                self.store.prefs.global.set("last", t.v.save().encode());
+            }
             if self.store.prefs.global.flag("params", true) {
                 let mut s = Values::default();
                 s.set("pattern", &t.form.word);
+                s.set("kind", usize::from(!t.form.hex));
+                s.set("aligned", t.form.aligned);
+                s.set("tolerance", t.form.tol);
+                s.set("rows", t.form.rows);
+                s.set("stable", t.form.stable);
                 self.store.prefs.global.set("search", s.encode())
             }
         }
@@ -555,8 +604,13 @@ impl App {
                     v.width as u64 * v.stride,
                 )?;
                 t.v = v;
-                t.doc.lab.fields = fields;
-                t.doc.lab.active = 0;
+                if !fields.is_empty() {
+                    t.doc.lab.fields = fields;
+                    t.doc.lab.active = 0;
+                    t.panel = Panel::Fields;
+                    t.doc.lab.mode = 4;
+                    t.generation += 1;
+                }
                 t.set_origin(0);
             }
             Pick::Ref => {
@@ -586,5 +640,52 @@ impl App {
         }
         self.status = format!("已完成    {}", p.display());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn restore_legacy_bookmarks_position_and_field_choice() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("samples/telemetry.bin")
+            .canonicalize()
+            .unwrap();
+        let dir = env::temp_dir().join(format!("bitraster-restore-test-{}", std::process::id()));
+        let path = dir.join("settings.v1");
+        let mut store = Store::load(&path);
+        let doc = Document::open(&file).unwrap();
+        let mut m = Values::default();
+        m.set("view", 0);
+        m.set("columns", 128);
+        m.set("col", 24);
+        m.set("top", 256);
+        m.set("cursor", 288);
+        m.set("recipe", "rev | xor:55AA");
+        m.set("marks", "278 check\n");
+        m.set("lab", true);
+        m.set("page", 1);
+        m.set("fields", include_str!("../samples/telemetry.brfields"));
+        m.set("active", 2);
+        store
+            .prefs
+            .remember(&file.to_string_lossy(), &doc.revision, m);
+        store.prefs.global.set("size", "1440 900 1");
+        store.flush().unwrap();
+        for _ in 0..2 {
+            let mut store = Store::load(&path);
+            assert_eq!(window_size(&store.prefs.global), [1440., 900., 1.]);
+            let t = Tab::open(&file, &store).unwrap();
+            assert_eq!((t.top, t.caret, t.col), (256, 288, 24));
+            assert_eq!(t.doc.lab.chain, "rev | xor:55AA");
+            assert_eq!(t.doc.lab.active, 2);
+            assert_eq!(t.doc.lab.marks, vec![(278, "check".to_owned())]);
+            assert!(t.panel == Panel::Fields);
+            t.remember(&mut store);
+            store.flush().unwrap();
+        }
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

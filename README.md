@@ -30,7 +30,7 @@ Choose the installer for your architecture and distribution. Windows installers 
 1. 「帮助 → 打开遥测示例」载入 128 位帧和 7 个字段。在底部点「温度」，点击曲线可跳转到对应帧。
 2. 拖入普通文件，按 Ctrl+1 切换到比特位图。直接输入每行位数，选择 1 至 24 px/bit 的缩放档位。双击某一位设为行首。Ctrl+G 可选择十六进制字节.位、十进制字节.位或十进制位。macOS 用 Command 替代 Ctrl。
 3. Ctrl+F 查找，F4 从选区定义字段，F2 编辑，Ctrl+Z 撤销，Ctrl+Shift+S 另存数据。原始文件不会被覆盖。F6 开关分析区，F1 打开[可搜索的指南](assets/guide.txt)。
-4. 「设置 → 偏好设置」可以控制启动恢复、最近记录和按文件记忆。Windows 使用 `%LOCALAPPDATA%\BitRaster\settings.v1`。macOS 和 Linux 使用 `$XDG_CONFIG_HOME/bitraster/settings.v1`，默认在 `~/.config/bitraster/`。旧版 macOS 和 Linux 的 view.json 不自动迁移。工程文件引用原始数据，请一同保留。
+4. 「设置 → 偏好设置」可以控制启动恢复、最近记录和按文件记忆。Windows 使用 `%LOCALAPPDATA%\BitRaster\settings.v1`。macOS 和 Linux 使用 `$XDG_CONFIG_HOME/bitraster/settings.v1`，默认在 `~/.config/bitraster/`。首次运行会从旧版 view.json 导入显示模式、行宽、位序、反相与最接近的缩放档位。工程文件引用原始数据，请一同保留。
 
 ## 验证分析结果 / Reproducible examples
 
