@@ -136,3 +136,39 @@ fn batched_stride_matches_reference_bits_across_chunks() {
         }
     }
 }
+
+#[test]
+fn narrow_strips_across_unaligned_rows_and_partial_last_row() {
+    let raw: Vec<u8> = (0..95000u32)
+        .map(|n| n.wrapping_mul(211).rotate_left(n % 7) as u8)
+        .collect();
+    for order in [bitraster::BitOrder::Msb, bitraster::BitOrder::Lsb] {
+        for invert in [false, true] {
+            let format = BitFormat { order, invert };
+            let mut source = Binary::new(Cursor::new(&raw)).unwrap();
+            for width in [99, 4093, 8192] {
+                let mut s = spec(source.bit_len() - 16, width, 37);
+                s.top = 5;
+                s.base = 7;
+                s.column = 23;
+                s.rows = (s.bit_len as usize / width) + 2;
+                let g = Grid::load(&mut source, s, format).unwrap();
+                for (i, &out) in g.values.iter().enumerate() {
+                    let expected = s.position(i % s.cols, i / s.cols).map_or(2, |at| {
+                        let k = (s.base + at) as usize;
+                        let shift = if order == bitraster::BitOrder::Msb {
+                            7 - k % 8
+                        } else {
+                            k % 8
+                        };
+                        ((raw[k / 8] >> shift) & 1) ^ u8::from(invert)
+                    });
+                    assert_eq!(
+                        out, expected,
+                        "{order:?} invert {invert} width {width} index {i}"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -5,7 +5,7 @@
 
 **离线位流查看与帧分析工具**　·　Rust + egui　·　Windows / macOS / Linux
 
-[下载 v0.3.0](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.0)　·　[全部 71 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
+[下载 v0.3.1](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.1)　·　[全部 71 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
 
 把一帧排成一行，观察同步字、计数器和载荷，点击字段曲线跳回原始数据。普通文件首次打开显示 HEX + 文本。下图是「帮助 → 打开遥测示例」载入的 128 位帧。
 
@@ -17,15 +17,15 @@ BitRaster is a native Rust desktop viewer for recorded bitstreams. Search across
 
 点击下面的系统或版本号直接下载对应的安装程序。安装包内含示例，无需另装浏览器、Python 或 Rust。
 
-| 系统 | v0.3.0 安装包 | 如何安装 |
+| 系统 | v0.3.1 安装包 | 如何安装 |
 | --- | --- | --- |
-| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/BitRaster-0.3.0-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/BitRaster-0.3.0-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
-| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/BitRaster-0.3.0-macos-arm64.pkg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/BitRaster-0.3.0-macos-x86_64.pkg) | 双击 PKG 安装，从「应用程序」启动 |
-| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster_0.3.0-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster_0.3.0-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster_0.3.0-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster_0.3.0-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
-| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
-| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/BitRaster-0.3.1-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/BitRaster-0.3.1-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
+| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/BitRaster-0.3.1-macos-arm64.pkg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/BitRaster-0.3.1-macos-x86_64.pkg) | 双击 PKG 安装，从「应用程序」启动 |
+| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster_0.3.1-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster_0.3.1-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster_0.3.1-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster_0.3.1-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
+| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
 
-[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
+[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
 
 Windows 安装程序未签名。macOS 应用采用临时签名，安装包没有 Developer ID 签名，未经公证。系统策略可能阻止安装。Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置。
 
@@ -39,7 +39,7 @@ Windows 安装程序未签名。macOS 应用采用临时签名，安装包没有
 
 **[打开完整图册](docs/gallery.md)**　·　[工作区与数据视图](docs/gallery.md#工作区与数据视图)　·　[位图与偏移](docs/gallery.md#位图与偏移)　·　[查找与分析](docs/gallery.md#查找与分析)　·　[字段与数据处理](docs/gallery.md#字段与数据处理)　·　[顶部菜单](docs/gallery.md#顶部菜单)　·　[文件、配置与帮助](docs/gallery.md#文件配置与帮助)
 
-新版将文件列表、视图切换和数据参数分区。字段改为可双击编辑的表格，分析结果可点击定位。小窗口会折叠视图标签，限制分析区高度，保留数据区。
+图册采自 0.3.0。0.3.1 沿用同一布局，优化滚动、缩放和拖选。位图平移时只解码并上传新露出的区域。按住 Ctrl（macOS 用 Command）滚轮缩放时，尽量保持指针下的数据位置不变。Shift + 滚轮横向移动，Alt + 拖动框选多行。
 
 ## 快速上手 / First capture
 
@@ -76,6 +76,14 @@ Only synchronized, known bits support a meaningful BER. A sync-word measurement 
 Use stable Rust (edition 2021). From the repository root run `cargo test --locked --release --tests` and `cargo run --locked --release`. The Windows backend uses wgpu and the other desktops use OpenGL. Window chrome and display scaling follow the OS. The viewer caches the visible data, draws the bitmap as a texture, and runs analysis in worker threads. Display order and inversion do not modify the input.
 
 [Desktop CI](.github/workflows/desktop.yml) builds and installs the packages on disposable runners. It opens the included project, checks both bitmap and hexadecimal rendering, then checks removal and preference retention. Linux tests use the target userspace in a container with Xvfb. Additional Windows and macOS jobs reuse the actual installers. Runner labels are test targets, not a guarantee for every GPU or desktop. The packaging scripts install and remove software and are intended for disposable CI environments.
+
+### Performance checks
+
+Run `cargo test --release --locked --bin bitraster measure_viewport -- --ignored --nocapture` to replay wheel and pointer input at 1920 × 1080 against synthetic data. The benchmark reports CPU frame preparation time (including layout, decoding and tessellation) and bitmap bytes submitted per frame. GPU execution, display latency and vertical sync are excluded.
+
+## 版本规则 / Versioning
+
+修复问题、优化性能和调整交互细节只递增补丁号，例如 0.3.0 → 0.3.1。新增功能时再递增中间的次版本号。可直接安装对应平台的新版本，无需逐个安装历史补丁。
 
 ## License
 

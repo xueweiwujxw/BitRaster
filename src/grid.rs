@@ -127,6 +127,31 @@ impl Grid {
                 let bytes = source.read_bits(spec.base + spec.top, count, format)?;
                 extend_bits(&mut values, &bytes, count);
             }
+        } else if spec.width <= 8192 && spec.cols <= spec.width.saturating_sub(spec.column) {
+            // Horizontal panning often uncovers only a few bits per row. Batch
+            // nearby rows into bounded reads, retaining the sparse path below
+            // for wide frames where the gaps would dominate the I/O.
+            let batch = (256 * 1024) / spec.width;
+            for row in (0..spec.rows).step_by(batch) {
+                let Some(first) = spec.position(0, row) else {
+                    break;
+                };
+                let rows = (spec.rows - row).min(batch);
+                let span = (rows - 1) * spec.width + spec.cols;
+                let count = (spec.bit_len - first).min(span as u64) as usize;
+                let bytes = source.read_bits(spec.base + first, count, format)?;
+                for i in 0..rows {
+                    let start = i * spec.width;
+                    if start >= count {
+                        break;
+                    }
+                    let end = (start + spec.cols).min(count);
+                    values.extend((start..end).map(|k| (bytes[k / 8] >> (7 - k % 8)) & 1));
+                }
+                if count < span {
+                    break;
+                }
+            }
         } else {
             for row in 0..spec.rows {
                 let start = spec.row_start(row).saturating_add(spec.column as u64);

@@ -622,6 +622,11 @@ impl Tab {
                         false,
                         None,
                     );
+                    let field_key = (self.generation, self.top);
+                    if self.paint.field_key != Some(field_key) {
+                        self.paint.field_key = Some(field_key);
+                        self.paint.field_values.clear();
+                    }
                     egui::ScrollArea::vertical().id_salt("fieldlist").show_rows(
                         &mut c[0],
                         25.,
@@ -629,10 +634,11 @@ impl Tab {
                         |ui, range| {
                             for i in range {
                                 let f = &self.doc.lab.fields[i];
-                                let val = f
-                                    .read(&mut self.doc.raw, sc, self.top)
-                                    .map(|x| x.1)
-                                    .unwrap_or_else(|_| "—".into());
+                                let val = self.paint.field_values.entry(i).or_insert_with(|| {
+                                    f.read(&mut self.doc.raw, sc, self.top)
+                                        .map(|x| x.1)
+                                        .unwrap_or_else(|_| "—".into())
+                                });
                                 let res = data_row(
                                     ui,
                                     &[
@@ -640,7 +646,7 @@ impl Tab {
                                         (&f.start.to_string(), 0.26),
                                         (&f.width.to_string(), 0.41),
                                         (&f.typ, 0.55),
-                                        (&val, 0.69),
+                                        (val.as_str(), 0.69),
                                     ],
                                     Some(i),
                                     active == i,
@@ -661,10 +667,25 @@ impl Tab {
                         let cnt = n.saturating_sub(self.top) / sc.pitch;
                         let trace = (self.generation, self.top, active, n);
                         if self.paint.trace_key != Some(trace) {
+                            let old = self.paint.trace_key.and_then(|(g, at, i, len)| {
+                                (g == self.generation
+                                    && i == active
+                                    && len == n
+                                    && at % sc.pitch == self.top % sc.pitch)
+                                    .then_some(at)
+                            });
+                            let cached = &self.paint.trace;
                             self.paint.trace = (0..cnt.min(256))
                                 .map(|i| {
-                                    f.read(&mut self.doc.raw, sc, self.top + i * sc.pitch)
-                                        .map(|a| a.0)
+                                    let at = self.top + i * sc.pitch;
+                                    if let Some(value) = old
+                                        .and_then(|base| at.checked_sub(base))
+                                        .and_then(|d| cached.get((d / sc.pitch) as usize))
+                                    {
+                                        return *value;
+                                    }
+                                    f.read(&mut self.doc.raw, sc, at)
+                                        .map(|v| v.0)
                                         .unwrap_or(f64::NAN)
                                 })
                                 .collect();
