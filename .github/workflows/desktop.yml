@@ -21,10 +21,9 @@ jobs:
       matrix:
         include:
           - { os: windows-2022, arch: x64, target: x86_64-pc-windows-msvc }
-          - { os: windows-latest, arch: x64, target: x86_64-pc-windows-msvc }
           - { os: windows-11-arm, arch: arm64, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
@@ -37,32 +36,20 @@ jobs:
           $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\$hostArch\rc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$rc) { throw 'Missing Windows SDK' }
           $rc.DirectoryName >> $env:GITHUB_PATH
-      - run: cargo +stable test --locked --tests --target ${{ matrix.target }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: desktop-3-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo +stable build --locked --release --target ${{ matrix.target }}
-      - name: Open a sample project and verify the native window
-        shell: pwsh
-        run: |
-          $p = Start-Process target/${{ matrix.target }}/release/bitraster.exe -ArgumentList "samples/telemetry.brproj" -PassThru
-          try {
-            for ($i = 0; $i -lt 60; $i++) {
-              Start-Sleep -Milliseconds 500
-              $p.Refresh()
-              if ($p.HasExited) { throw "Early exit $($p.ExitCode)" }
-              if ($p.MainWindowTitle -like "*BitRaster*" -and $p.Responding) { break }
-            }
-            if ($i -eq 60) { throw "No responsive BitRaster window" }
-            Start-Sleep -Seconds 2
-            $p.Refresh()
-            if ($p.HasExited -or !$p.Responding) { throw 'Window stopped responding' }
-          } finally {
-            if (!$p.HasExited) { $p.CloseMainWindow() | Out-Null }
-            if (!$p.WaitForExit(5000)) { $p.Kill() }
-          }
-          Compress-Archive -Path target/${{ matrix.target }}/release/bitraster.exe,samples,README.md,LICENSE -DestinationPath BitRaster-${{ matrix.os }}-${{ matrix.arch }}.zip
+      - run: cargo +stable test --locked --release --tests --target ${{ matrix.target }}
+      - name: Build, install, launch and uninstall
+        run: ./scripts/windows.ps1 -Target ${{ matrix.target }} -Arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:
-          name: BitRaster-${{ matrix.os }}-${{ matrix.arch }}
-          path: BitRaster-*.zip
+          path: dist/*.exe
+          archive: false
           if-no-files-found: error
 
   macos:
@@ -70,33 +57,62 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, macos-latest, macos-26-intel, xcode-27]
+        os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 40
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/cache@v4
         with:
-          python-version: '3.13'
-      - run: cargo +stable test --locked --tests
+          path: |
+            ~/.cargo/registry
+            target
+          key: desktop-3-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo +stable build --locked --release
-      - name: Smoke test and bundle the app
-        run: |
-          export BITRASTER_PYTHON="$(command -v python3)"
-          "$BITRASTER_PYTHON" -c 'import tkinter'
-          bash scripts/macos.sh "${{ matrix.os }}"
+      - run: cargo +stable test --locked --release --tests
+      - name: Build, install, launch and remove the app
+        run: bash scripts/macos.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: BitRaster-${{ matrix.os }}-${{ runner.arch }}
-          path: BitRaster-*.zip
+          path: dist/*.pkg
+          archive: false
           if-no-files-found: error
+
+  verify:
+    name: Verify installer / ${{ matrix.os }}
+    needs: [windows, macos]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, package: windows-x64-setup.exe }
+          - { os: macos-latest, package: macos-arm64.pkg }
+          - { os: macos-26-intel, package: macos-x86_64.pkg }
+          - { os: xcode-27, package: macos-arm64.pkg }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: BitRaster-*-${{ matrix.package }}
+          merge-multiple: true
+      - if: runner.os == 'Windows'
+        run: ./scripts/windows.ps1 -VerifyOnly -Arch x64
+      - if: runner.os == 'macOS'
+        run: bash scripts/macos.sh verify
 
   linux:
     name: Linux / ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -114,41 +130,51 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Test inside the target distribution
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: desktop-3-${{ matrix.name }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build, install, launch and uninstall in the target distribution
         env:
           IMAGE: ${{ matrix.image }}
           DISTRO: ${{ matrix.name }}
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable fetch --locked --target x86_64-unknown-linux-gnu
           toolchain="$(rustc +stable --print sysroot)"
-          Xvfb :96 -screen 0 1440x900x24 -nolisten tcp -ac &
+          Xvfb :96 -screen 0 1440x900x24 -nolisten tcp -ac -extension MIT-SHM &
           xvfb=$!
           trap 'kill "$xvfb" || true' EXIT
           for i in {1..50}; do test -S /tmp/.X11-unix/X96 && break; sleep .2; done
           test -S /tmp/.X11-unix/X96
           docker run --rm -e DISPLAY=:96 -e DISTRO -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
-            -v "$toolchain:/opt/rust:ro" -v "$PWD:/src" -w /src "$IMAGE" bash scripts/linux.sh
+            -v "$HOME/.cargo/registry:/root/.cargo/registry" -v "$toolchain:/opt/rust:ro" -v "$PWD:/src" -w /src "$IMAGE" bash scripts/linux.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: BitRaster-${{ matrix.name }}-x64
-          path: BitRaster-*.tar.gz
+          path: dist/*
+          archive: false
           if-no-files-found: error
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, macos, linux]
+    needs: [windows, macos, linux, verify]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v6
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
         with:
           path: packages
           merge-multiple: true
-      - name: Publish tested packages and checksums
+      - name: Publish tested installers and checksums
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cd packages
-          sha256sum *.zip *.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes *.zip *.tar.gz SHA256SUMS
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          BUILD: ${{ github.run_id }}
+        run: bash scripts/release.sh

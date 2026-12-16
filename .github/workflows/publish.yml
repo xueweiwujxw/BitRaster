@@ -27,25 +27,17 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v6
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
         with:
           run-id: ${{ steps.source.outputs.run }}
           github-token: ${{ github.token }}
           path: packages
           merge-multiple: true
-      - name: Publish verified archives
+      - name: Publish verified installers
         env:
           TAG: ${{ steps.source.outputs.tag }}
           BUILD: ${{ steps.source.outputs.run }}
-        run: |
-          cd packages
-          shopt -s nullglob
-          packages=(*.zip *.tar.gz)
-          expected=$(gh run view "$BUILD" --json jobs --jq '[.jobs[] | select(.conclusion == "success")] | length')
-          [[ ${#packages[@]} -eq $expected && $expected -gt 0 ]]
-          for f in *.zip; do unzip -tq "$f"; done
-          for f in *.tar.gz; do tar -tzf "$f" >/dev/null; done
-          sha256sum "${packages[@]}" > SHA256SUMS
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "BitRaster $TAG" \
-            --notes "Desktop packages from [build $BUILD]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$BUILD). Windows uses Win32. macOS and Linux require Python 3 with Tk. macOS applications are unsigned. See the [setup guide]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_SHA/README.md) for examples and runtime requirements." \
-            "${packages[@]}" SHA256SUMS
+        run: bash scripts/release.sh
