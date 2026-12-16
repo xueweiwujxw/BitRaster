@@ -1,5 +1,7 @@
 BitRasterSC is a renamed subset of Noto Sans CJK SC, distributed under the SIL Open Font License.
 © 2014-2021 Adobe (http://www.adobe.com/).
+DM Sans Regular and Bold
+Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

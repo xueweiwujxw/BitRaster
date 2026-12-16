@@ -188,7 +188,10 @@ impl App {
             }
             9 => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             20 => self.sidebar = !self.sidebar,
-            50 => self.options = true,
+            50 => {
+                self.options = true;
+                self.help = false;
+            }
             52 => {
                 self.store.prefs.global.set("pinned", false);
                 self.status = "新文件将沿用当前显示参数".into()
@@ -199,7 +202,10 @@ impl App {
                 self.status = "已清空最近记录".into()
             }
             56 => self.ask = Some(Ask::Reset),
-            60 => self.help = true,
+            60 => {
+                self.help = true;
+                self.options = false;
+            }
             66 => {
                 let g = &mut self.store.prefs.global;
                 g.set("dark", !g.flag("dark", false));
@@ -314,12 +320,32 @@ impl App {
                 self.selected(p)?;
             }
         }
+        if self.options || self.help {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.options = false;
+                self.help = false;
+            } else {
+                ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Background,
+                    egui::Id::new("dialog-shade"),
+                ))
+                .rect_filled(
+                    ctx.screen_rect(),
+                    0.,
+                    Color::from_rgba_unmultiplied(12, 27, 49, 85),
+                );
+            }
+        }
         if self.options {
             egui::Window::new("偏好设置")
                 .collapsible(false)
+                .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
+                .default_width(435.)
                 .resizable(false)
                 .open(&mut self.options)
                 .show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing.y = 10.;
+                    ui.colored_label(BLUE, "启动与会话");
                     let g = &mut self.store.prefs.global;
                     for (k, s, default) in [
                         ("recent", "记录最近打开的文件", true),
@@ -334,6 +360,7 @@ impl App {
                         }
                     }
                     ui.separator();
+                    ui.colored_label(BLUE, "显示");
                     let mut colors = g.num("colors", 0, 3) as usize;
                     ui.horizontal(|ui| {
                         ui.label("原始位图配色");
@@ -355,7 +382,8 @@ impl App {
                     if ui.checkbox(&mut dark, "深色分析区").changed() {
                         g.set("dark", dark);
                     }
-                    ui.label("设置自动保存，编辑后的数据需要另存。");
+                    rule(ui);
+                    ui.weak("设置自动保存，编辑后的数据需要另存。");
                     ui.monospace(self.store.file.to_string_lossy());
                 });
         }
@@ -363,7 +391,9 @@ impl App {
             egui::Window::new(format!("BitRaster   ·   使用指南   {VERSION}"))
                 .id(egui::Id::new("help"))
                 .open(&mut self.help)
-                .default_size([640., 460.])
+                .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
+                .default_size([730., 515.])
+                .max_height((ctx.screen_rect().height() - 100.).max(200.))
                 .show(ctx, |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.filter)
@@ -376,7 +406,7 @@ impl App {
                             .filter(|s| s.contains(&self.filter))
                         {
                             if let Some((title, body)) = section.split_once('\n') {
-                                ui.heading(title);
+                                ui.colored_label(BLUE, RichText::new(title).size(17.));
                                 ui.label(body.trim());
                                 ui.add_space(14.);
                             }
@@ -498,165 +528,159 @@ impl App {
         let mut path = None;
         let mut pick = None;
         let mut error = None;
-        egui::TopBottomPanel::top("header").show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
-                ui.label(RichText::new("BitRaster").strong().size(18.).color(BLUE));
-                ui.separator();
-                for &(name, items) in MENUS {
-                    ui.menu_button(name, |ui| {
-                        for &(id, text) in items {
-                            let label = if cfg!(target_os = "macos") {
-                                std::borrow::Cow::Owned(text.replace("Ctrl+", "Cmd+"))
-                            } else {
-                                std::borrow::Cow::Borrowed(text)
-                            };
-                            if ui.button(label.as_ref()).clicked() {
-                                command = Some(id);
-                                ui.close_menu()
+        self.menubar(ctx, &mut command, &mut path);
+        egui::TopBottomPanel::bottom("status")
+            .frame(
+                egui::Frame::new()
+                    .fill(PAPER)
+                    .inner_margin(egui::Margin::symmetric(14, 0))
+                    .stroke(Stroke::new(1., BORDER)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(30.);
+                    let c = ui.allocate_space(vec2(7., 9.)).1.center();
+                    ui.painter().circle_filled(
+                        c,
+                        3.3,
+                        if self.tabs.iter().any(|t| t.job.is_some()) {
+                            BLUE
+                        } else {
+                            TEAL
+                        },
+                    );
+                    let mut status = self.status.clone();
+                    if let Some(t) = self.tabs.get(self.index) {
+                        if let Some(bit) = t.paint.hover {
+                            status = format!(
+                                "指针 {}    ·    第 {} 列",
+                                t.unit().format(bit, false),
+                                bit.saturating_sub(t.origin) % t.pitch() / t.v.stride
+                            );
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            for v in [
+                                format!("{} 位", t.bits()),
+                                format!("{} 位 / 行", t.v.width),
+                                format!("光标  {}", t.unit().format(t.caret, false)),
+                                if t.v.lsb { "LSB".into() } else { "MSB".into() },
+                            ] {
+                                ui.label(RichText::new(v).size(13.).color(MUTED));
+                                ui.add_space(5.);
+                            }
+                            ui.allocate_ui_with_layout(
+                                vec2(ui.available_width(), 26.),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&status).color(MUTED).size(13.),
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(status);
+                                },
+                            );
+                        });
+                    } else {
+                        ui.add(egui::Label::new(status).truncate());
+                    }
+                });
+            });
+        self.files(ctx, &mut command);
+        if let Some(t) = self.tabs.get_mut(self.index) {
+            egui::TopBottomPanel::top("view-controls")
+                .frame(
+                    egui::Frame::new()
+                        .fill(Color::WHITE)
+                        .inner_margin(egui::Margin::symmetric(14, 0)),
+                )
+                .show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    let wide = ui.available_width() > 932.;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = if wide { 4. } else { 1. };
+                        if wide {
+                            for (i, title, icon) in [
+                                (4, "HEX + 文本", Mark::Fields),
+                                (2, "HEX", Mark::Hex),
+                                (1, "二进制", Mark::Wave),
+                                (3, "文本", Mark::Text),
+                                (0, "比特位图", Mark::Grid),
+                            ] {
+                                if nav_tab(ui, title, icon, t.v.mode == i, true, 47.) {
+                                    command = Some(70 + i as u8);
+                                }
+                            }
+                        } else {
+                            ui.set_min_height(44.);
+                            let mut mode = t.v.mode;
+                            if combo(ui, "view", &mut mode, &VIEWS, 140.) {
+                                command = Some(70 + mode as u8);
                             }
                         }
-                        if name == "文件" {
-                            ui.menu_button("最近打开", |ui| {
-                                for p in &self.store.prefs.recent {
-                                    if ui.button(p).clicked() {
-                                        path = Some(PathBuf::from(p));
-                                        ui.close_menu()
-                                    }
-                                }
-                            });
-                        }
-                    });
-                }
-            });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if action(ui, "打开文件…") {
-                    command = Some(1)
-                }
-                if let Some(t) = self.tabs.get_mut(self.index) {
-                    let old = t.v.mode;
-                    combo(ui, "view", &mut t.v.mode, &VIEWS, 146.);
-                    if old != t.v.mode && t.v.mode != 0 && t.v.stride != 1 {
-                        t.v.stride = 1;
-                        t.invalidate();
-                    }
-                    ui.separator();
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .selectable_label(t.panel != Panel::None, "分析区  F6")
-                            .clicked()
-                        {
-                            command = Some(19);
-                        }
-                        ui.checkbox(&mut t.v.invert, "反相");
-                        ui.checkbox(&mut t.v.lsb, "低位在前");
-                        let path = t.doc.path.to_string_lossy();
-                        ui.allocate_ui_with_layout(
-                            vec2(ui.available_width(), 26.),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.add(
-                                    egui::Label::new(RichText::new(path.as_ref()).color(MUTED))
-                                        .truncate(),
-                                )
-                                .on_hover_text(path.as_ref());
-                            },
-                        );
-                    });
-                } else if ui.button("打开示例").clicked() {
-                    command = Some(2)
-                }
-            });
-            if let Some(t) = self.tabs.get_mut(self.index) {
-                ui.separator();
-                if let Err(e) = t.tools(ui, &mut self.focus, &mut pick) {
-                    error = Some(e)
-                }
-            }
-            ui.add_space(3.);
-        });
-        if let Some(id) = command {
-            self.command(id, ctx)?
-        }
-        if let Some(p) = path.take() {
-            self.open(&p)?
-        }
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if let Some(t) = self.tabs.get(self.index) {
-                    ui.colored_label(
-                        TEAL,
-                        format!(
-                            "{} 位    ·   第 {} 位    ·   {} 列",
-                            t.bits(),
-                            t.caret,
-                            t.v.width
-                        ),
-                    );
-                    ui.separator();
-                }
-                if let Some(t) = self.tabs.get(self.index) {
-                    if let Some(bit) = t.paint.hover {
-                        ui.label(format!(
-                            "指针 {}   ·   第 {} 列",
-                            t.unit().format(bit, false),
-                            bit.saturating_sub(t.origin) % t.pitch() / t.v.stride
-                        ));
-                        return;
-                    }
-                }
-                ui.add(egui::Label::new(&self.status).truncate())
-                    .on_hover_text(&self.status);
-            });
-        });
-        if self.sidebar && !self.tabs.is_empty() {
-            let panel = egui::SidePanel::left("files")
-                .resizable(true)
-                .default_width(self.store.prefs.global.num("sidebar_width", 176, 340) as f32)
-                .width_range(112.0..=340.0)
-                .frame(egui::Frame::new().fill(PAPER).inner_margin(9))
-                .show(ctx, |ui| {
-                    ui.colored_label(MUTED, format!("打开文件    {}", self.tabs.len()));
-                    ui.add_space(6.);
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        for (i, t) in self.tabs.iter().enumerate() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 13.;
                             if ui
-                                .add_sized(
-                                    [ui.available_width(), 33.],
-                                    egui::Button::new(t.name())
-                                        .selected(self.index == i)
-                                        .truncate(),
-                                )
-                                .on_hover_text(t.doc.path.to_string_lossy())
+                                .selectable_label(t.panel != Panel::None, "分析区   F6")
                                 .clicked()
                             {
-                                self.index = i;
-                                self.status = t.doc.path.display().to_string()
+                                command = Some(19);
                             }
-                        }
+                            let inv = ui.checkbox(&mut t.v.invert, "反相").changed();
+                            let lsb = ui.checkbox(&mut t.v.lsb, "低位在前").changed();
+                            if inv || lsb {
+                                t.invalidate();
+                            }
+                            if !self.sidebar && glyph_button(ui, Mark::Folder, "打开文件", BLUE)
+                            {
+                                command = Some(1);
+                            }
+                        });
                     });
+                    rule(ui);
+                    ui.add_space(9.);
+                    ui.spacing_mut().item_spacing.y = 6.;
+                    if let Err(e) = t.tools(ui, &mut self.focus, &mut pick) {
+                        error = Some(e);
+                    }
+                    ui.add_space(3.);
                 });
-            self.store
-                .prefs
-                .global
-                .set("sidebar_width", panel.response.rect.width().round());
-        }
-        if let Some(t) = self.tabs.get_mut(self.index) {
             if t.panel != Panel::None {
                 let panel = egui::TopBottomPanel::bottom("analysis")
                     .resizable(true)
-                    .min_height(128.)
-                    .max_height((ctx.screen_rect().height() - 220.).max(135.))
-                    .default_height(self.store.prefs.global.num("height", 305, 8192) as f32)
+                    .default_height(self.store.prefs.global.num("height", 333, 8192) as f32)
+                    .min_height(132.)
+                    .max_height((ctx.available_rect().height() - 151.).max(132.))
+                    .frame(
+                        egui::Frame::new()
+                            .fill(Color::WHITE)
+                            .inner_margin(egui::Margin {
+                                left: 16,
+                                right: 16,
+                                top: 0,
+                                bottom: 9,
+                            }),
+                    )
                     .show(ctx, |ui| {
                         if self.store.prefs.global.flag("dark", false) {
                             ui.visuals_mut().clone_from(&egui::Visuals::dark());
-                            ui.painter()
-                                .rect_filled(ui.max_rect(), 0., ui.visuals().panel_fill);
+                            ui.painter().rect_filled(
+                                ui.max_rect().expand2(vec2(16., 9.)),
+                                0.,
+                                ui.visuals().panel_fill,
+                            );
                         }
-                        if let Err(e) = t.panel(ui, &mut pick, &mut self.focus) {
-                            error = Some(e)
-                        }
+                        let height = ui.available_height();
+                        egui::ScrollArea::vertical()
+                            .id_salt("inspector-scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_max_height(height);
+                                if let Err(e) = t.panel(ui, &mut pick, &mut self.focus) {
+                                    error = Some(e);
+                                }
+                            });
                     });
                 self.store
                     .prefs
@@ -664,37 +688,24 @@ impl App {
                     .set("height", panel.response.rect.height().round());
             }
             egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(Color::WHITE).inner_margin(6))
+                .frame(
+                    egui::Frame::new()
+                        .fill(Color::WHITE)
+                        .inner_margin(egui::Margin::symmetric(12, 4)),
+                )
                 .show(ctx, |ui| {
                     if let Err(e) = t.canvases(ui) {
                         error = Some(e)
                     }
                 });
         } else {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.add_space(ui.available_height() * 0.28);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("BitRaster").size(35.).strong().color(INK));
-                    ui.label("将采集文件拖放到窗口，或从 128 位遥测示例开始。");
-                    ui.add_space(16.);
-                    if action(ui, "打开遥测示例") {
-                        if let Err(e) = self.open(&sample()) {
-                            error = Some(e)
-                        }
-                    }
-                    if ui.link("查看使用指南   F1").clicked() {
-                        self.help = true
-                    }
-                    for s in self.store.prefs.recent.iter().take(4) {
-                        if ui.link(s).clicked() {
-                            path = Some(s.into())
-                        }
-                    }
-                });
-            });
-            if let Some(p) = path {
-                self.open(&p)?
-            }
+            egui::CentralPanel::default().show(ctx, |ui| self.welcome(ui, &mut command, &mut path));
+        }
+        if let Some(id) = command {
+            self.command(id, ctx)?;
+        }
+        if let Some(p) = path {
+            self.open(&p)?;
         }
         if let Some(p) = pick {
             self.browse(p)

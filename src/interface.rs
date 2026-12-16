@@ -1,6 +1,7 @@
 fn combo(ui: &mut Ui, key: &str, i: &mut usize, items: &[&str], width: f32) -> bool {
     egui::ComboBox::from_id_salt(key)
         .width(width)
+        .height((ui.ctx().screen_rect().height() * 0.60).min(425.))
         .show_index(ui, i, items.len(), |j| items[j])
         .changed()
 }
@@ -16,10 +17,7 @@ fn number(ui: &mut Ui, title: &str, n: &mut u64, min: u64, max: u64) {
     ui.label(title);
     ui.add(egui::DragValue::new(n).range(min..=max));
 }
-fn chart(ui: &mut Ui, points: &[f64], label: &str) -> Option<usize> {
-    if points.is_empty() {
-        return None;
-    }
+fn chart(ui: &mut Ui, points: &[f64], label: &str, step: usize) -> Option<usize> {
     let (lo, hi) = points
         .iter()
         .filter(|x| x.is_finite())
@@ -27,54 +25,163 @@ fn chart(ui: &mut Ui, points: &[f64], label: &str) -> Option<usize> {
             (a.min(x), b.max(x))
         });
     if !lo.is_finite() {
+        ui.weak("没有可绘制的数值");
         return None;
     }
-    ui.colored_label(
-        if ui.visuals().dark_mode {
-            Color::LIGHT_GRAY
-        } else {
-            MUTED
-        },
-        format!("{label}    ·    最小 {lo:.4}    最大 {hi:.4}"),
-    );
+    let w = ui.available_width().max(1.);
     let (r, res) = ui.allocate_exact_size(
-        vec2(
-            ui.available_width().max(1.),
-            ui.available_height().clamp(48., 150.),
-        ),
+        vec2(w, ui.available_height().clamp(92., 229.)),
         Sense::click(),
     );
-    let p = ui.painter();
-    p.rect_filled(r, 4., PAPER);
-    for i in 1..4 {
-        p.hline(
-            r.x_range(),
-            r.top() + r.height() * i as f32 / 4.,
-            Stroke::new(1., Color::from_gray(220)),
+    if w < 100. {
+        return None;
+    }
+    let p = ui.painter_at(r);
+    let blue = accent(ui);
+    let gray = secondary(ui);
+    p.text(
+        r.min + vec2(4., 2.),
+        egui::Align2::LEFT_TOP,
+        label,
+        bold(15.),
+        ui.visuals().text_color(),
+    );
+    if w > 330. {
+        p.text(
+            r.right_top() - vec2(6., -2.),
+            egui::Align2::RIGHT_TOP,
+            format!("最小  {lo:.4}      最大  {hi:.4}"),
+            FontId::proportional(13.),
+            gray,
         );
     }
+    let plot = Rect::from_min_max(r.min + vec2(12., 33.), r.max - vec2(15., 22.));
     let n = points.len().saturating_sub(1).max(1) as f32;
-    let pts = points
-        .iter()
-        .enumerate()
-        .filter(|(_, x)| x.is_finite())
-        .map(|(j, x)| {
-            pos2(
-                r.left() + r.width() * j as f32 / n,
-                r.bottom() - 6. - (r.height() - 12.) * ((x - lo) / (hi - lo).max(1e-15)) as f32,
-            )
-        })
-        .collect();
-    p.add(egui::Shape::line(pts, Stroke::new(1.6, BLUE)));
-    if let Some(pt) = res.hover_pos() {
-        let i = (((pt.x - r.left()) / r.width() * n).round() as usize).min(points.len() - 1);
-        p.vline(pt.x, r.y_range(), Stroke::new(1., TEAL));
+    let x = |i: usize| plot.left() + plot.width() * i as f32 / n;
+    let y = |v: f64| {
+        if hi == lo {
+            plot.center().y
+        } else {
+            plot.bottom() - plot.height() * ((v - lo) / (hi - lo)) as f32
+        }
+    };
+    for i in 0..=4 {
+        p.hline(
+            plot.x_range(),
+            plot.top() + plot.height() * i as f32 / 4.,
+            Stroke::new(1., edge(ui)),
+        );
+    }
+    let ticks = (plot.width() / 84.).clamp(1., 6.) as usize;
+    for i in 0..=ticks.min(points.len() - 1) {
+        let idx = i * (points.len() - 1) / ticks.min(points.len() - 1).max(1);
+        p.text(
+            pos2(x(idx), plot.bottom() + 5.),
+            egui::Align2::CENTER_TOP,
+            (idx * step).to_string(),
+            FontId::monospace(11.),
+            gray,
+        );
+    }
+    let mut mesh = egui::Mesh::default();
+    let mut lines = Vec::new();
+    let mut prev = None;
+    for (i, &v) in points.iter().enumerate() {
+        if !v.is_finite() {
+            prev = None;
+            continue;
+        }
+        let pt = pos2(x(i), y(v));
+        let id = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pt, blue.gamma_multiply(0.19));
+        mesh.colored_vertex(pos2(pt.x, plot.bottom()), blue.gamma_multiply(0.015));
+        if let Some(a) = prev {
+            mesh.add_triangle(id - 2, id - 1, id);
+            mesh.add_triangle(id, id - 1, id + 1);
+            lines.push(egui::Shape::line_segment([a, pt], Stroke::new(1.8, blue)));
+        } else {
+            p.circle_filled(pt, 2.5, blue);
+        }
+        prev = Some(pt);
+    }
+    p.add(mesh);
+    p.extend(lines);
+    if let Some(pt) = res.hover_pos().filter(|v| plot.contains(*v)) {
+        let i = (((pt.x - plot.left()) / plot.width() * n).round() as usize).min(points.len() - 1);
+        p.vline(x(i), plot.y_range(), Stroke::new(1., blue));
+        if points[i].is_finite() {
+            p.circle_filled(pos2(x(i), y(points[i])), 4., blue);
+        }
         if res.clicked() {
             return Some(i);
         }
-        res.on_hover_text(format!("{}   ·   {}", i, points[i]));
+        res.on_hover_text(format!("{}   ·   {}", i * step, points[i]));
     }
     None
+}
+fn data_row(
+    ui: &mut Ui,
+    cells: &[(&str, f32)],
+    index: Option<usize>,
+    selected: bool,
+    swatch: Option<Color>,
+) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(
+        vec2(ui.available_width().max(1.), 25.),
+        if index.is_none() {
+            Sense::hover()
+        } else {
+            Sense::click()
+        },
+    );
+    let p = ui.painter_at(r);
+    let fg = if selected {
+        accent(ui)
+    } else if index.is_none() {
+        secondary(ui)
+    } else {
+        ui.visuals().text_color()
+    };
+    if selected || resp.hovered() && index.is_some() {
+        p.rect_filled(
+            r,
+            4.,
+            accent(ui).gamma_multiply(if selected { 0.12 } else { 0.055 }),
+        );
+    } else if index.is_none() || index.is_some_and(|i| i % 2 == 1) {
+        p.rect_filled(
+            r,
+            3.,
+            secondary(ui).gamma_multiply(if index.is_none() { 0.10 } else { 0.045 }),
+        );
+    }
+    if let Some(col) = swatch {
+        p.rect_filled(
+            Rect::from_center_size(pos2(r.left() + 11., r.center().y), vec2(8., 12.)),
+            2.,
+            col,
+        );
+    }
+    for (k, &(s, pos)) in cells.iter().enumerate() {
+        let left = r.left() + r.width() * pos + if k == 0 && swatch.is_some() { 23. } else { 8. };
+        let end = r.left() + cells.get(k + 1).map_or(1., |c| c.1) * r.width() - 3.;
+        if end > left {
+            let cell = p.with_clip_rect(Rect::from_x_y_ranges(left..=end, r.y_range()));
+            cell.text(
+                pos2(left, r.center().y),
+                egui::Align2::LEFT_CENTER,
+                s,
+                FontId::proportional(13.),
+                fg,
+            );
+        }
+    }
+    if index.is_some() {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(cells.iter().map(|s| s.0).collect::<Vec<_>>().join("    "))
+    } else {
+        resp
+    }
 }
 impl Tab {
     fn tools(
@@ -85,111 +192,129 @@ impl Tab {
     ) -> Res<()> {
         let before = self.v;
         let mut result = Ok(());
+        let wide = ui.available_width() >= 1060.;
         ui.horizontal_wrapped(|ui| {
-            ui.label("起始偏移");
+            ui.spacing_mut().item_spacing.x = 7.;
+            ui.label(RichText::new("偏移").color(MUTED));
             let test = ui.add(
                 egui::TextEdit::singleline(&mut self.offset)
+                    .font(egui::TextStyle::Monospace)
                     .id_salt("address")
-                    .desired_width(104.),
+                    .desired_width(if wide { 86. } else { 68. })
+                    .margin(egui::Margin::symmetric(8, 6)),
             );
             if *focus == Some("offset") {
                 test.request_focus();
                 *focus = None;
             }
-            if combo(ui, "unit", &mut self.v.unit, &OffsetFormat::LABELS, 126.) {
+            if combo(
+                ui,
+                "unit",
+                &mut self.v.unit,
+                &["HEX 字节.位", "DEC 字节.位", "DEC 位"],
+                116.,
+            ) {
                 self.fmt_offset();
             }
-            if ui.button("定位").clicked()
+            if glyph_button(ui, Mark::Arrow, "定位   Ctrl+G", BLUE)
                 || test.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
                 result = self
                     .unit()
                     .parse(&self.offset)
                     .ok_or_else(|| err("偏移格式错误"))
-                    .and_then(|n| self.jump(n))
+                    .and_then(|n| self.jump(n));
             }
             ui.separator();
-            ui.label("每行位数");
+            ui.label(RichText::new("行宽").color(MUTED));
             let max = view::max_frame_columns(self.v.stride);
-            ui.add(egui::DragValue::new(&mut self.v.width).range(1..=max))
-                .on_hover_text("单击输入，或左右拖动调整行宽");
             if ui.button("−").clicked() {
-                self.v.width = self.v.width.saturating_sub(1).max(1)
+                self.v.width = self.v.width.saturating_sub(1).max(1);
             }
+            ui.add(
+                egui::DragValue::new(&mut self.v.width)
+                    .range(1..=max)
+                    .suffix(" 位"),
+            )
+            .on_hover_text("单击输入，或左右拖动调整行宽");
             if ui.button("+").clicked() {
-                self.v.width = (self.v.width + 1).min(max)
+                self.v.width = (self.v.width + 1).min(max);
+            }
+            if self.v.mode == 0 {
+                if wide {
+                    ui.separator();
+                } else {
+                    ui.end_row();
+                }
+                combo(
+                    ui,
+                    "zoom",
+                    &mut self.v.zoom,
+                    &[
+                        "1 px/bit",
+                        "2 px/bit",
+                        "3 px/bit",
+                        "4 px/bit",
+                        "6 px/bit",
+                        "8 px/bit",
+                        "12 px/bit",
+                        "16 px/bit",
+                        "24 px/bit",
+                    ],
+                    103.,
+                );
+                if combo(
+                    ui,
+                    "layer",
+                    &mut self.doc.lab.mode,
+                    &["原始位图", "前帧差分", "参考差分", "基准帧差分", "字段着色"],
+                    116.,
+                ) && self.doc.lab.mode == 2
+                    && self.reference.is_none()
+                {
+                    *pick = Some(Pick::Peer);
+                    self.doc.lab.mode = 0;
+                }
+                ui.checkbox(&mut self.v.grid, "网格");
+                number(
+                    ui,
+                    "步进",
+                    &mut self.v.stride,
+                    1,
+                    i64::MAX as u64 / self.v.width as u64,
+                );
+                if glyph_button(ui, Mark::Download, "导出可见位图为 BMP", MUTED) {
+                    *pick = Some(Pick::Bitmap);
+                }
+                ui.menu_button("•••", |ui| {
+                    if ui.button("设为行首   Ctrl+B").clicked() {
+                        self.set_origin(self.caret);
+                        ui.close_menu();
+                    }
+                    if ui.button("复制位串   Ctrl+C").clicked() {
+                        result = self.copy(ui.ctx());
+                        ui.close_menu();
+                    }
+                });
+            }
+            if let Some(index) = &self.doc.frames {
+                ui.label(format!("帧号 / {}", index.frame_count().saturating_sub(1)));
+                ui.add(egui::TextEdit::singleline(&mut self.frame).desired_width(55.));
+                if ui.button("转到帧").clicked() {
+                    result = self
+                        .frame
+                        .parse::<u32>()
+                        .map_err(err)
+                        .and_then(|i| self.doc.select_frame(i))
+                        .map(|f| {
+                            self.v.width = f.bit_len as usize;
+                            self.v.stride = 1;
+                            self.v.mode = 0;
+                            self.set_origin(f.payload_offset() * 8);
+                        });
+                }
             }
         });
-        if self.v.mode == 0 || self.doc.frames.is_some() {
-            ui.horizontal_wrapped(|ui| {
-                if self.v.mode == 0 {
-                    ui.label("位图缩放");
-                    combo(
-                        ui,
-                        "zoom",
-                        &mut self.v.zoom,
-                        &[
-                            "1 px/bit",
-                            "2 px/bit",
-                            "3 px/bit",
-                            "4 px/bit",
-                            "6 px/bit",
-                            "8 px/bit",
-                            "12 px/bit",
-                            "16 px/bit",
-                            "24 px/bit",
-                        ],
-                        96.,
-                    );
-                    ui.checkbox(&mut self.v.grid, "网格");
-                    number(
-                        ui,
-                        "步进",
-                        &mut self.v.stride,
-                        1,
-                        i64::MAX as u64 / self.v.width as u64,
-                    );
-                    if combo(
-                        ui,
-                        "layer",
-                        &mut self.doc.lab.mode,
-                        &["原始位图", "前帧差分", "参考差分", "基准帧差分", "字段着色"],
-                        116.,
-                    ) && self.doc.lab.mode == 2
-                        && self.reference.is_none()
-                    {
-                        *pick = Some(Pick::Peer);
-                        self.doc.lab.mode = 0;
-                    }
-                    if ui.button("设为行首").clicked() {
-                        self.set_origin(self.caret)
-                    }
-                    if ui.button("复制位串").clicked() {
-                        result = self.copy(ui.ctx())
-                    }
-                    if ui.button("导出 BMP").clicked() {
-                        *pick = Some(Pick::Bitmap)
-                    }
-                }
-                if let Some(index) = &self.doc.frames {
-                    ui.label(format!("帧号 / {}", index.frame_count() - 1));
-                    ui.add(egui::TextEdit::singleline(&mut self.frame).desired_width(55.));
-                    if ui.button("转到帧").clicked() {
-                        result = self
-                            .frame
-                            .parse::<u32>()
-                            .map_err(err)
-                            .and_then(|i| self.doc.select_frame(i))
-                            .map(|f| {
-                                self.v.width = f.bit_len as usize;
-                                self.v.stride = 1;
-                                self.v.mode = 0;
-                                self.set_origin(f.payload_offset() * 8);
-                            });
-                    }
-                }
-            });
-        }
         if before.width != self.v.width
             || before.stride != self.v.stride
             || before.lsb != self.v.lsb
@@ -231,37 +356,44 @@ impl Tab {
         focus: &mut Option<&'static str>,
     ) -> Res<()> {
         let mut result = Ok(());
-        ui.horizontal_wrapped(|ui| {
-            for (p, name) in [
-                (Panel::Results, "查找与分析"),
-                (Panel::Fields, "字段"),
-                (Panel::Stats, "列统计"),
-                (Panel::Edit, "编辑"),
-                (Panel::Transform, "变换"),
-                (Panel::Extract, "提取"),
-                (Panel::Marks, "书签"),
+        let wide = ui.available_width() > 880.;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = if wide { 4. } else { 1. };
+            for (p, name, icon) in [
+                (Panel::Results, "查找与分析", Mark::Find),
+                (Panel::Fields, "字段", Mark::Fields),
+                (Panel::Stats, "列统计", Mark::Bars),
+                (Panel::Edit, "编辑", Mark::Pencil),
+                (Panel::Transform, "变换", Mark::Wave),
+                (Panel::Extract, "提取", Mark::Download),
+                (Panel::Marks, "书签", Mark::Tag),
             ] {
-                if ui.selectable_label(self.panel == p, name).clicked() {
-                    self.panel = p
-                }
-            }
-            if self.job.is_some() {
-                ui.spinner();
-                if ui.button("取消任务").clicked() {
-                    self.job
-                        .as_ref()
-                        .unwrap()
-                        .stop
-                        .store(true, Ordering::Relaxed)
+                if nav_tab(ui, name, icon, self.panel == p, wide, 43.) {
+                    self.panel = p;
+                    if p == Panel::Stats
+                        && self.job.is_none()
+                        && !matches!(self.report.as_ref(), Output::Profile(_))
+                    {
+                        self.form.action = 8;
+                        result = self.start(Work::Analyze);
+                    }
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("关闭").clicked() {
-                    self.panel = Panel::None
+                if glyph_button(ui, Mark::Close, "收起分析区   F6", secondary(ui)) {
+                    self.panel = Panel::None;
+                }
+                if let Some(job) = &self.job {
+                    if ui.button("取消任务").clicked() {
+                        job.stop.store(true, Ordering::Relaxed);
+                    }
+                    ui.spinner();
                 }
             });
         });
-        ui.separator();
+        ui.add_space(-7.);
+        rule(ui);
+        ui.add_space(2.);
         let sc = self.scope();
         let cursor = self.caret;
         let n = self.bits();
@@ -339,21 +471,121 @@ impl Tab {
                         number(ui, "行数", &mut f.rows, 3, u64::MAX);
                         number(ui, "同步列", &mut f.stable, 1, u64::MAX)
                     }
-                    ui.label(format!("起点 {} bit", sc.at));
-                    if action(ui, "运行") {
+                    ui.colored_label(secondary(ui), format!("起点 {} bit", sc.at));
+                    if primary(ui, Mark::Play, "运行", 79., 28.) {
                         result = self.start(Work::Analyze)
                     }
-                    if ui.button("导出 CSV").clicked() {
-                        *pick = Some(Pick::Export)
+                    if ui
+                        .add_enabled(
+                            matches!(
+                                self.report.as_ref(),
+                                Output::Report(_)
+                                    | Output::Audit(..)
+                                    | Output::Quality(_)
+                                    | Output::Profile(_)
+                            ),
+                            egui::Button::new("导出 CSV"),
+                        )
+                        .clicked()
+                    {
+                        *pick = Some(Pick::Export);
                     }
                 });
                 self.results(ui, pick)?;
             }
             Panel::Fields => {
+                let active = self.doc.lab.active;
                 let mut jump = None;
+                let mut remove = None;
+                if !self.form.field.is_empty() || self.form.editing {
+                    let mut parts: Vec<_> = self.form.field.split('|').map(String::from).collect();
+                    parts.resize(9, String::new());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(if self.form.editing {
+                            "编辑字段"
+                        } else {
+                            "新建字段"
+                        });
+                        ui.weak(format!(
+                            "每帧 {} 位     支持 U、I、HEX、BIN、F、Qn 和 CRC16",
+                            sc.pitch
+                        ));
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, label) in [
+                            "名称",
+                            "起始位",
+                            "位宽",
+                            "类型",
+                            "位序",
+                            "倍率",
+                            "偏置",
+                            "单位",
+                            "枚举",
+                        ]
+                        .iter()
+                        .enumerate()
+                        {
+                            let w = [112., 70., 57., 70., 60., 70., 67., 68., 160.][i];
+                            ui.allocate_ui_with_layout(
+                                vec2(w + 12., 60.),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    ui.colored_label(secondary(ui), *label);
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut parts[i])
+                                            .desired_width(w)
+                                            .hint_text(if i == 8 {
+                                                "0=正常,1=异常"
+                                            } else {
+                                                ""
+                                            }),
+                                    );
+                                },
+                            );
+                        }
+                    });
+                    self.form.field = parts.join("|");
+                    ui.horizontal(|ui| {
+                        if action(ui, "保存字段") {
+                            result = Field::parse(&self.form.field, sc.pitch).map(|f| {
+                                let s = &mut self.doc.lab;
+                                if self.form.editing && s.active < s.fields.len() {
+                                    s.fields[s.active] = f;
+                                } else {
+                                    s.fields.push(f);
+                                    s.active = s.fields.len() - 1;
+                                }
+                                self.form.editing = false;
+                                self.form.field.clear();
+                                s.mode = 4;
+                                self.generation += 1;
+                            });
+                        }
+                        if ui.button("取消").clicked() {
+                            self.form.field.clear();
+                            self.form.editing = false;
+                        }
+                    });
+                    return result;
+                }
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("选区定义  F4").clicked() {
-                        self.new_field()
+                    if primary(ui, Mark::Plus, "定义字段", 110., 28.) {
+                        self.new_field();
+                    }
+                    let sel = self.doc.lab.fields.get(active);
+                    if ui
+                        .add_enabled(sel.is_some(), egui::Button::new("编辑"))
+                        .clicked()
+                    {
+                        self.form.editing = true;
+                        self.form.field = sel.unwrap().line();
+                    }
+                    if ui
+                        .add_enabled(sel.is_some(), egui::Button::new("移除"))
+                        .clicked()
+                    {
+                        remove = Some(active);
                     }
                     if ui.button("导入模板").clicked() {
                         *pick = Some(Pick::Template)
@@ -361,7 +593,7 @@ impl Tab {
                     if ui.button("保存模板").clicked() {
                         *pick = Some(Pick::Fields)
                     }
-                    if ui.button("导出字段 CSV").clicked() {
+                    if ui.button("导出 CSV").clicked() {
                         *pick = Some(Pick::Columns)
                     }
                     if ui.button("检查计数器").clicked() {
@@ -369,72 +601,64 @@ impl Tab {
                         result = self.start(Work::Analyze)
                     }
                 });
-                if !self.form.field.is_empty() || self.form.editing {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("名称 | 起点 | 位宽 | 类型 | 位序 | 倍率 | 偏置 | 单位 | 枚举");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.form.field).desired_width(380.),
-                        );
-                        if action(ui, "确认") {
-                            result = Field::parse(&self.form.field, sc.pitch).map(|f| {
-                                let s = &mut self.doc.lab;
-                                if self.form.editing && s.active < s.fields.len() {
-                                    s.fields[s.active] = f
-                                } else {
-                                    s.fields.push(f);
-                                    s.active = s.fields.len() - 1
-                                }
-                                self.form.editing = false;
-                                self.form.field.clear();
-                                s.mode = 4;
-                                self.generation += 1;
-                            })
-                        }
-                        if ui.button("取消").clicked() {
-                            self.form.field.clear();
-                            self.form.editing = false
-                        }
-                    });
+                if self.doc.lab.fields.is_empty() {
+                    ui.add_space(10.);
+                    ui.strong("在位图中框选一个字段，按 F4 定义");
+                    ui.weak("已有 .brfields 模板也可以直接导入。");
+                    return result;
                 }
-                let active = self.doc.lab.active;
-                let mut remove = None;
                 ui.columns(2, |c| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("fieldlist")
-                        .show(&mut c[0], |ui| {
-                            for (i, f) in self.doc.lab.fields.iter().enumerate() {
+                    c[0].spacing_mut().item_spacing.y = 1.;
+                    data_row(
+                        &mut c[0],
+                        &[
+                            ("字段", 0.),
+                            ("起点", 0.26),
+                            ("位宽", 0.41),
+                            ("类型", 0.55),
+                            ("首行读数", 0.69),
+                        ],
+                        None,
+                        false,
+                        None,
+                    );
+                    egui::ScrollArea::vertical().id_salt("fieldlist").show_rows(
+                        &mut c[0],
+                        25.,
+                        self.doc.lab.fields.len(),
+                        |ui, range| {
+                            for i in range {
+                                let f = &self.doc.lab.fields[i];
                                 let val = f
                                     .read(&mut self.doc.raw, sc, self.top)
                                     .map(|x| x.1)
                                     .unwrap_or_else(|_| "—".into());
-                                ui.horizontal(|ui| {
-                                    ui.colored_label(PAIRS[i % 6].1, "■");
-                                    if ui
-                                        .selectable_label(
-                                            i == active,
-                                            format!(
-                                                "{}   {} / {}   {}",
-                                                f.name, f.start, f.width, val
-                                            ),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.doc.lab.active = i;
-                                        self.doc.lab.mode = 4;
-                                    }
-                                    if ui.small_button("编辑").clicked() {
-                                        self.form.editing = true;
-                                        self.form.field = f.line();
-                                        self.doc.lab.active = i
-                                    }
-                                    if ui.small_button("移除").clicked() {
-                                        remove = Some(i)
-                                    }
-                                });
+                                let res = data_row(
+                                    ui,
+                                    &[
+                                        (&f.name, 0.),
+                                        (&f.start.to_string(), 0.26),
+                                        (&f.width.to_string(), 0.41),
+                                        (&f.typ, 0.55),
+                                        (&val, 0.69),
+                                    ],
+                                    Some(i),
+                                    active == i,
+                                    Some(PAIRS[i % 6].1),
+                                );
+                                if res.clicked() {
+                                    self.doc.lab.active = i;
+                                    self.doc.lab.mode = 4;
+                                }
+                                if res.double_clicked() {
+                                    self.form.editing = true;
+                                    self.form.field = f.line();
+                                }
                             }
-                        });
+                        },
+                    );
                     if let Some(f) = self.doc.lab.fields.get(active) {
-                        let cnt = (n - self.top) / sc.pitch;
+                        let cnt = n.saturating_sub(self.top) / sc.pitch;
                         let trace = (self.generation, self.top, active, n);
                         if self.paint.trace_key != Some(trace) {
                             self.paint.trace = (0..cnt.min(256))
@@ -443,29 +667,32 @@ impl Tab {
                                         .map(|a| a.0)
                                         .unwrap_or(f64::NAN)
                                 })
-                                .collect::<Vec<_>>();
+                                .collect();
                             self.paint.trace_key = Some(trace);
                         }
-                        if let Some(i) = chart(&mut c[1], &self.paint.trace, &f.name) {
+                        if let Some(i) = chart(
+                            &mut c[1],
+                            &self.paint.trace,
+                            &format!("{}    /    {} 帧", f.name, self.paint.trace.len()),
+                            1,
+                        ) {
                             jump = Some(self.top + sc.pitch * i as u64 + f.start)
                         }
-                    } else {
-                        c[1].label("拖选位图中的字段，按 F4 定义。");
                     }
                 });
                 if let Some(i) = remove {
                     let s = &mut self.doc.lab;
                     s.fields.remove(i);
                     s.active = s.active.min(s.fields.len().saturating_sub(1));
-                    self.generation += 1
+                    self.generation += 1;
                 }
                 if let Some(pos) = jump {
                     self.jump(pos)?
                 }
             }
             Panel::Stats => {
-                ui.horizontal(|ui| {
-                    if action(ui, "全部帧列统计") {
+                ui.horizontal_wrapped(|ui| {
+                    if primary(ui, Mark::Bars, "重新统计", 112., 28.) {
                         self.form.action = 8;
                         result = self.start(Work::Analyze)
                     }
@@ -473,13 +700,17 @@ impl Tab {
                         self.form.action = 9;
                         result = self.start(Work::Analyze)
                     }
-                    ui.label("统计各列的 1 比例、熵与翻转率，点击曲线跳转。");
+                    ui.weak("点击曲线定位到对应列。");
                 });
+                if matches!(self.report.as_ref(), Output::Profile(_)) {
+                    self.results(ui, pick)?;
+                }
             }
             Panel::Edit => {
-                ui.label(format!(
-                    "原始数据第 {cursor} 位   ·   输入 0b 位串或十六进制整字节，另存时写入新文件。"
-                ));
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("编辑数据");
+                    ui.weak(format!("起始位 {}     选区长度 {} 位", r.start, r.width));
+                });
                 ui.horizontal_wrapped(|ui| {
                     combo(
                         ui,
@@ -491,7 +722,12 @@ impl Tab {
                     if self.form.op == 2 {
                         number(ui, "删除位数", &mut self.form.remove, 1, n.max(1))
                     } else {
-                        ui.add(egui::TextEdit::singleline(&mut self.form.edit).desired_width(350.));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.form.edit)
+                                .hint_text("十六进制整字节或 0b 位串")
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(302.),
+                        );
                     }
                     if action(ui, "应用") {
                         result = (|| {
@@ -519,32 +755,114 @@ impl Tab {
                         *pick = Some(Pick::Save)
                     }
                 });
+                ui.add_space(6.);
+                rule(ui);
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("当前位置");
+                    ui.weak("高位在前，最多显示 16 字节");
+                });
+                let size = n.saturating_sub(r.start).min(128) as usize;
+                if size > 0 {
+                    let raw =
+                        self.doc
+                            .raw
+                            .read_bits(r.start, size, view::bit_format(false, false))?;
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, b) in raw.iter().enumerate() {
+                            let active = i * 8 < r.width as usize;
+                            let text = if (i + 1) * 8 <= size {
+                                format!("{b:02X}")
+                            } else {
+                                format!("{:08b}", b)[..size % 8].to_owned()
+                            };
+                            egui::Frame::new()
+                                .fill(if active {
+                                    accent(ui).gamma_multiply(0.14)
+                                } else {
+                                    secondary(ui).gamma_multiply(0.07)
+                                })
+                                .inner_margin(7.)
+                                .corner_radius(4.)
+                                .show(ui, |ui| {
+                                    ui.colored_label(
+                                        if active {
+                                            accent(ui)
+                                        } else {
+                                            ui.visuals().text_color()
+                                        },
+                                        RichText::new(text).monospace(),
+                                    );
+                                });
+                        }
+                    });
+                }
+                ui.weak("应用后可以撤销。使用另存为写入新文件。");
             }
             Panel::Marks => {
-                ui.horizontal(|ui| {
-                    ui.label(format!("第 {cursor} 位"));
-                    ui.text_edit_singleline(&mut self.form.note);
-                    if action(ui, "添加书签") {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(format!("第 {cursor} 位"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.form.note)
+                            .hint_text("输入书签备注")
+                            .desired_width(320.),
+                    );
+                    if primary(ui, Mark::Tag, "添加书签", 112., 28.) {
                         self.doc
                             .lab
                             .marks
-                            .push((cursor, std::mem::take(&mut self.form.note)))
+                            .push((cursor, std::mem::take(&mut self.form.note)));
                     }
                 });
                 let mut go = None;
                 let mut remove = None;
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for (i, (bit, note)) in self.doc.lab.marks.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            if ui.link(format!("{bit}     {note}")).clicked() {
-                                go = Some(*bit)
-                            }
-                            if ui.small_button("移除").clicked() {
-                                remove = Some(i)
-                            }
-                        });
-                    }
-                });
+                if self.doc.lab.marks.is_empty() {
+                    ui.weak("在数据区选择一个位置，再添加书签。");
+                }
+                ui.spacing_mut().item_spacing.y = 2.;
+                data_row(
+                    ui,
+                    &[("位偏移", 0.), ("行号", 0.2), ("备注", 0.4)],
+                    None,
+                    false,
+                    None,
+                );
+                egui::ScrollArea::vertical().show_rows(
+                    ui,
+                    25.,
+                    self.doc.lab.marks.len(),
+                    |ui, range| {
+                        for i in range {
+                            let (bit, note) = &self.doc.lab.marks[i];
+                            ui.horizontal(|ui| {
+                                let w = ui.available_width();
+                                ui.allocate_ui_with_layout(
+                                    vec2((w - 63.).max(1.), 25.),
+                                    egui::Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        let row = bit.checked_sub(self.origin).map_or_else(
+                                            || "—".into(),
+                                            |b| (b / sc.pitch).to_string(),
+                                        );
+                                        if data_row(
+                                            ui,
+                                            &[(&bit.to_string(), 0.), (&row, 0.2), (note, 0.4)],
+                                            Some(i),
+                                            *bit == cursor,
+                                            None,
+                                        )
+                                        .clicked()
+                                        {
+                                            go = Some(*bit);
+                                        }
+                                    },
+                                );
+                                if ui.small_button("移除").clicked() {
+                                    remove = Some(i);
+                                }
+                            });
+                        }
+                    },
+                );
                 if let Some(i) = remove {
                     self.doc.lab.marks.remove(i);
                 }
@@ -553,21 +871,34 @@ impl Tab {
                 }
             }
             Panel::Transform => {
-                ui.label(format!(
-                    "范围   {} 位起，长度 {} 位。使用 | 串联步骤，预览后再应用。",
-                    r.start, r.width
-                ));
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("变换序列");
+                    ui.weak(format!(
+                        "起始位 {}     长度 {} 位     使用 | 串联操作",
+                        r.start, r.width
+                    ));
+                });
                 ui.horizontal_wrapped(|ui| {
                     ui.menu_button("添加操作", |ui| {
-                        for (name, code) in transform::CHOICES {
-                            if ui.button(*name).clicked() {
-                                if !self.doc.lab.chain.is_empty() {
-                                    self.doc.lab.chain.push_str(" | ")
+                        ui.spacing_mut().item_spacing.y = 2.;
+                        ui.spacing_mut().interact_size.y = 24.;
+                        egui::Grid::new("transform-options")
+                            .num_columns(2)
+                            .spacing([8., 2.])
+                            .show(ui, |ui| {
+                                for (i, (name, code)) in transform::CHOICES.iter().enumerate() {
+                                    if ui.button(*name).clicked() {
+                                        if !self.doc.lab.chain.is_empty() {
+                                            self.doc.lab.chain.push_str(" | ")
+                                        }
+                                        self.doc.lab.chain.push_str(code);
+                                        ui.close_menu();
+                                    }
+                                    if i % 2 == 1 {
+                                        ui.end_row();
+                                    }
                                 }
-                                self.doc.lab.chain.push_str(code);
-                                ui.close_menu();
-                            }
-                        }
+                            });
                     });
                     ui.add(egui::TextEdit::singleline(&mut self.doc.lab.chain).desired_width(360.));
                     if action(ui, "预览") {
@@ -575,14 +906,28 @@ impl Tab {
                     }
                 });
                 if let Output::Preview(at, old, bits, chain) = self.report.as_ref() {
-                    ui.monospace(format!(
-                        "{} 位    {}",
-                        bits.len(),
-                        bits.iter()
-                            .take(92)
-                            .map(|b| char::from(b'0' + b))
-                            .collect::<String>()
-                    ));
+                    ui.add_space(3.);
+                    rule(ui);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong("输出预览");
+                        ui.weak(format!("共 {} 位，最多显示前 128 位", bits.len()));
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, group) in bits.chunks(8).take(16).enumerate() {
+                            let text = group
+                                .iter()
+                                .map(|b| char::from(b'0' + b))
+                                .collect::<String>();
+                            ui.colored_label(
+                                if i % 2 == 0 {
+                                    accent(ui)
+                                } else {
+                                    ui.visuals().text_color()
+                                },
+                                RichText::new(text).monospace(),
+                            );
+                        }
+                    });
                     if ui
                         .add_enabled(
                             *at == r.start && r.width == *old && *chain == self.doc.lab.chain,
@@ -595,6 +940,7 @@ impl Tab {
                 }
             }
             Panel::Extract => {
+                ui.strong("按行提取");
                 ui.horizontal_wrapped(|ui| {
                     let f = &mut self.form;
                     number(ui, "起始位", &mut f.start, 0, n);
@@ -616,7 +962,8 @@ impl Tab {
                     sc.pitch
                 ));
                 ui.separator();
-                ui.label("拆分磁盘原件，输出到同目录，依次追加 .0001、.0002。已完成的分片会保留。");
+                ui.strong("拆分原始文件");
+                ui.weak("分片保存在原目录，文件名依次追加 .0001、.0002。已完成的分片会保留。");
                 ui.horizontal_wrapped(|ui| {
                     number(ui, "每片字节数", &mut self.form.chunk, 1, i64::MAX as u64);
                     if ui.button("开始拆分").clicked() {
@@ -641,18 +988,6 @@ impl Tab {
     fn results(&mut self, ui: &mut Ui, pick: &mut Option<Pick>) -> Res<()> {
         let mut go = None;
         let mut width = None;
-        let show = |ui: &mut Ui, n, mut row: Box<dyn FnMut(usize) -> (u64, String) + '_>| {
-            let mut target = None;
-            egui::ScrollArea::vertical().show_rows(ui, 22., n, |ui, range| {
-                for i in range {
-                    let (pos, text) = row(i);
-                    if ui.selectable_label(false, text).clicked() {
-                        target = Some(pos)
-                    }
-                }
-            });
-            target
-        };
         match self.report.as_ref() {
             Output::Report(r) => {
                 ui.horizontal(|ui| {
@@ -676,25 +1011,45 @@ impl Tab {
                         }
                     }
                 });
-                go = show(
+                ui.spacing_mut().item_spacing.y = 1.;
+                data_row(
                     ui,
-                    r.rows.len(),
-                    Box::new(|i| {
+                    &[
+                        ("序号", 0.),
+                        ("起始位", 0.13),
+                        ("长度", 0.35),
+                        ("差错位数", 0.56),
+                        ("相邻间距", 0.78),
+                    ],
+                    None,
+                    false,
+                    None,
+                );
+                egui::ScrollArea::vertical().show_rows(ui, 25., r.rows.len(), |ui, range| {
+                    for i in range {
                         let v = &r.rows[i];
-                        (
-                            v.first.unwrap_or(v.pos),
-                            format!(
-                                "{}     起点 {}     长度 {}     差错 {}     间距 {}",
-                                i + 1,
-                                v.pos,
-                                v.span,
-                                v.errors,
-                                r.gap(i).unwrap_or(0)
-                            ),
+                        if data_row(
+                            ui,
+                            &[
+                                (&(i + 1).to_string(), 0.),
+                                (&v.pos.to_string(), 0.13),
+                                (&v.span.to_string(), 0.35),
+                                (&v.errors.to_string(), 0.56),
+                                (
+                                    &r.gap(i).map_or_else(|| "—".into(), |g| g.to_string()),
+                                    0.78,
+                                ),
+                            ],
+                            Some(i),
+                            v.pos == self.caret,
+                            None,
                         )
-                    }),
-                )
-                .or(go);
+                        .clicked()
+                        {
+                            go = Some(v.first.unwrap_or(v.pos));
+                        }
+                    }
+                });
             }
             Output::Audit(r, k) => {
                 ui.horizontal_wrapped(|ui| {
@@ -704,18 +1059,35 @@ impl Tab {
                         *pick = Some(Pick::Aligned)
                     }
                 });
-                egui::ScrollArea::vertical().show_rows(ui, 23., r.rows.len(), |ui, range| {
+                ui.spacing_mut().item_spacing.y = 1.;
+                data_row(
+                    ui,
+                    &[
+                        ("起始位", 0.),
+                        ("长度", 0.13),
+                        ("读数", 0.25),
+                        ("说明", 0.55),
+                    ],
+                    None,
+                    false,
+                    None,
+                );
+                egui::ScrollArea::vertical().show_rows(ui, 25., r.rows.len(), |ui, range| {
                     for i in range {
                         let v = &r.rows[i];
-                        if ui
-                            .selectable_label(
-                                false,
-                                format!(
-                                    "起点 {}    长度 {}    {}    {}",
-                                    v.pos, v.span, v.data, v.reason
-                                ),
-                            )
-                            .clicked()
+                        if data_row(
+                            ui,
+                            &[
+                                (&v.pos.to_string(), 0.),
+                                (&v.span.to_string(), 0.13),
+                                (&v.data, 0.25),
+                                (&v.reason, 0.55),
+                            ],
+                            Some(i),
+                            v.pos == self.caret,
+                            None,
+                        )
+                        .clicked()
                         {
                             go = Some(v.pos);
                             if *k == 1 {
@@ -728,16 +1100,34 @@ impl Tab {
                 });
             }
             Output::Profile(r) => {
-                ui.label(format!("{} 帧    ·    {} 列   ·   列熵", r.n, r.cols.len()));
+                let metrics = ["信息熵", "1 的比例", "翻转率"];
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(format!("{} 帧    ·    {} 列", r.n, r.cols.len()));
+                    ui.separator();
+                    for (i, name) in metrics.iter().enumerate() {
+                        ui.selectable_value(&mut self.form.metric, i, *name);
+                    }
+                    if self.panel == Panel::Stats && ui.button("导出 CSV").clicked() {
+                        *pick = Some(Pick::Export);
+                    }
+                });
                 let step = r.cols.len().div_ceil(1024).max(1);
                 let values = r
                     .cols
                     .iter()
                     .step_by(step)
-                    .map(|c| c.h())
+                    .map(|c| match self.form.metric {
+                        1 => c.p(),
+                        2 => c.flip(),
+                        _ => c.h(),
+                    })
                     .collect::<Vec<_>>();
-                if let Some(i) = chart(ui, &values, "信息熵") {
-                    go = Some(self.top + (i * step) as u64)
+                if let Some(i) = chart(ui, &values, metrics[self.form.metric], step) {
+                    go = Some(
+                        self.top
+                            .saturating_add((i * step) as u64)
+                            .min(self.bits().saturating_sub(1)),
+                    )
                 }
             }
             Output::Quality(q) => {
@@ -761,26 +1151,84 @@ impl Tab {
                     }
                 });
                 let y = q.series.iter().map(|b| b.rate()).collect::<Vec<_>>();
-                if let Some(i) = chart(ui, &y, "分段误码率") {
+                if let Some(i) = chart(ui, &y, "分段误码率", 1) {
                     go = q.series[i].first
                 }
             }
             Output::Period(period) => {
-                ui.label(format!(
-                    "{} 位，{} 个稳定列",
-                    period.pitch_bits,
-                    period.stable.len()
-                ));
-                if action(ui, "应用帧长") {
-                    width = Some(period.pitch_bits);
-                    go = Some(self.origin)
-                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(format!(
+                        "帧长 {} 位     稳定列 {}",
+                        period.pitch_bits,
+                        period.stable.len()
+                    ));
+                    if action(ui, "应用帧长") {
+                        width = Some(period.pitch_bits);
+                        go = Some(self.origin);
+                    }
+                });
+                ui.spacing_mut().item_spacing.y = 1.;
+                data_row(
+                    ui,
+                    &[("稳定列", 0.), ("固定位值", 0.35), ("起始位", 0.65)],
+                    None,
+                    false,
+                    None,
+                );
+                egui::ScrollArea::vertical().show_rows(
+                    ui,
+                    25.,
+                    period.stable.len(),
+                    |ui, range| {
+                        for i in range {
+                            let col = &period.stable[i];
+                            let at = self.origin.saturating_add(col.index);
+                            if data_row(
+                                ui,
+                                &[
+                                    (&col.index.to_string(), 0.),
+                                    (&col.value.to_string(), 0.35),
+                                    (&at.to_string(), 0.65),
+                                ],
+                                Some(i),
+                                false,
+                                None,
+                            )
+                            .clicked()
+                            {
+                                go = Some(at);
+                            }
+                        }
+                    },
+                );
             }
             Output::Info(s) => {
-                ui.label(s);
+                for (i, line) in s.lines().filter(|line| !line.trim().is_empty()).enumerate() {
+                    if i == 0 {
+                        ui.strong(line);
+                    } else {
+                        data_row(ui, &[(line, 0.)], Some(i), false, None);
+                    }
+                }
             }
             _ => {
-                ui.label("点击运行开始分析。参考文件须能对齐；同步码误码率仅统计已知码位。");
+                ui.add_space(12.);
+                ui.strong(ACTIONS[self.form.action]);
+                ui.weak(
+                    [
+                        "输入 HEX、位串或文本，运行后点击匹配行定位。HEX 和位串支持 ? 通配。",
+                        "在指定帧长范围内寻找重复同步字。点击候选行调整行宽。",
+                        "只统计每帧已知同步码中的有效位，不能代表未知载荷。",
+                        "选择已知的发送数据，确认起点和偏移搜索范围后运行。",
+                        "先确认伪随机序列的位序和多项式。普通随机数据不能用于测量误码率。",
+                        "在预计同步字附近寻找偏移，检查丢位和插位。",
+                        "扫描固定字段、可能的计数器和高熵区。",
+                        "先在字段页选择需要检查的计数器。",
+                        "按当前行距统计各列的 1 比例、信息熵与翻转率。",
+                        "在数据区拖动选中一段，按住 Alt 可框选多行。",
+                        "指定候选范围、检测行数和最少稳定列数。",
+                    ][self.form.action],
+                );
             }
         }
         if let Some(p) = go {

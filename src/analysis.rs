@@ -14,6 +14,7 @@ const ACTIONS: [&str; 11] = [
 #[derive(Clone)]
 struct Form {
     action: usize,
+    metric: usize,
     word: String,
     kind: usize,
     chunk: u64,
@@ -43,6 +44,7 @@ impl Default for Form {
     fn default() -> Self {
         Self {
             action: 0,
+            metric: 0,
             word: "D3A57C96".into(),
             kind: 0,
             chunk: 1048576,
@@ -182,6 +184,7 @@ impl Tab {
                 return Ok(Some("文件已保存".into()));
             }
             Output::Preview(..) => self.panel = Panel::Transform,
+            Output::Profile(_) if self.panel == Panel::Stats => (),
             Output::Report(ref r) => {
                 if let Some(row) = r.rows.first() {
                     self.jump(row.pos)?;
