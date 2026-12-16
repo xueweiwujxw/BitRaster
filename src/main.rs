@@ -31,11 +31,11 @@ use std::{
 use view::{Document, OffsetFormat, View};
 type Res<T> = io::Result<T>;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const BLUE: Color = Color::from_rgb(32, 87, 195);
-const TEAL: Color = Color::from_rgb(0, 113, 105);
-const INK: Color = Color::from_rgb(32, 54, 84);
-const MUTED: Color = Color::from_rgb(80, 103, 132);
-const PAPER: Color = Color::from_rgb(243, 247, 252);
+const BLUE: Color = Color::from_rgb(37, 91, 222);
+const TEAL: Color = Color::from_rgb(0, 120, 115);
+const INK: Color = Color::from_rgb(28, 43, 68);
+const MUTED: Color = Color::from_rgb(84, 103, 130);
+const PAPER: Color = Color::from_rgb(245, 248, 252);
 const VIEWS: [&str; 5] = ["比特位图", "二进制", "十六进制", "文本", "十六进制 + 文本"];
 const PAIRS: [(Color, Color); 6] = [
     (Color::from_rgb(229, 238, 255), Color::from_rgb(29, 67, 126)),
@@ -94,20 +94,63 @@ fn fonts(ctx: &Context) {
     for family in defs.families.values_mut() {
         family.push(name.clone());
     }
+    for (id, data) in [
+        ("sans", include_bytes!("../assets/sans.ttf").as_slice()),
+        ("strong", include_bytes!("../assets/strong.ttf").as_slice()),
+    ] {
+        defs.font_data
+            .insert(id.into(), egui::FontData::from_static(data).into());
+    }
+    let prop = defs
+        .families
+        .get_mut(&egui::FontFamily::Proportional)
+        .unwrap();
+    prop.insert(0, "sans".into());
+    let mut strong = prop.clone();
+    strong.insert(0, "strong".into());
+    defs.families
+        .insert(egui::FontFamily::Name("strong".into()), strong);
     ctx.set_fonts(defs);
     let mut style = (*ctx.style()).clone();
     style.visuals = egui::Visuals::light();
     style.visuals.panel_fill = Color::WHITE;
-    style.visuals.extreme_bg_color = PAPER;
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1., Color::from_rgb(211, 222, 237));
+    style.visuals.extreme_bg_color = Color::WHITE;
     style.visuals.window_fill = Color::WHITE;
-    style.visuals.selection.bg_fill = Color::from_rgb(192, 218, 255);
-    style.visuals.selection.stroke = Stroke::new(1., BLUE);
-    style.visuals.override_text_color = Some(INK);
-    style.visuals.widgets.inactive.bg_fill = PAPER;
-    style.visuals.widgets.inactive.weak_bg_fill = Color::from_rgb(235, 241, 250);
-    style.spacing.interact_size.y = 26.;
-    style.spacing.item_spacing = vec2(7., 5.);
+    style.visuals.window_corner_radius = egui::CornerRadius::same(12);
+    style.visuals.window_stroke = Stroke::new(1., BORDER);
+    style.visuals.selection.bg_fill = TINT;
+    style.visuals.selection.stroke = Stroke::new(1.5, BLUE);
+    style.visuals.hyperlink_color = BLUE;
+    let v = &mut style.visuals.widgets;
+    v.noninteractive.bg_stroke = Stroke::new(1., BORDER);
+    v.noninteractive.fg_stroke = Stroke::new(1.3, INK);
+    v.inactive.weak_bg_fill = Color::WHITE;
+    v.inactive.bg_fill = Color::WHITE;
+    v.inactive.bg_stroke = Stroke::new(1., Color::from_rgb(205, 215, 229));
+    v.inactive.fg_stroke = Stroke::new(1.5, INK);
+    for s in [&mut v.hovered, &mut v.active, &mut v.open] {
+        s.bg_fill = TINT;
+        s.weak_bg_fill = TINT;
+        s.bg_stroke = Stroke::new(1., Color::from_rgb(149, 181, 244));
+        s.fg_stroke = Stroke::new(1.6, BLUE);
+        s.expansion = 0.;
+    }
+    for s in [
+        &mut v.inactive,
+        &mut v.hovered,
+        &mut v.active,
+        &mut v.open,
+        &mut v.noninteractive,
+    ] {
+        s.corner_radius = egui::CornerRadius::same(6);
+    }
+    style.spacing.interact_size = vec2(36., 29.);
+    style.spacing.item_spacing = vec2(8., 7.);
+    style.spacing.button_padding = vec2(9., 4.);
+    style.spacing.window_margin = egui::Margin::same(16);
+    style.spacing.menu_margin = egui::Margin::same(6);
+    style.spacing.icon_width = 16.;
+    style.spacing.icon_spacing = 6.;
     for s in style.text_styles.values_mut() {
         s.size = s.size.max(14.);
     }
@@ -145,7 +188,7 @@ fn window_size(g: &Values) -> [f32; 3] {
             return [w as f32, h as f32, m as f32];
         }
     }
-    [1360., 900., 0.]
+    [1440., 920., 0.]
 }
 fn main() -> eframe::Result<()> {
     let app = App::new();
@@ -168,6 +211,7 @@ fn main() -> eframe::Result<()> {
         }),
     )
 }
+include!("chrome.rs");
 include!("workspace.rs");
 include!("analysis.rs");
 include!("viewport.rs");

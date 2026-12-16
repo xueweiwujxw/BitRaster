@@ -1,0 +1,457 @@
+# BitRaster 0.3.0 界面图册
+
+[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.0)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
+
+[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
+
+共 71 张。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
+
+## 工作区与数据视图
+
+### 01 字段与曲线
+
+打开遥测工程后选择「温度」。右侧曲线显示从可见首帧开始的 256 帧，点击曲线可定位。
+
+[![字段与曲线](../assets/desktop.png)](../assets/desktop.png)
+
+### 02 首次启动
+
+拖入数据，或点击「打开遥测示例」试用。
+
+[![首次启动](screenshots/home.webp)](screenshots/home.webp)
+
+### 03 最近打开
+
+在欢迎页重新打开最近使用的文件。
+
+[![最近打开](screenshots/recent.webp)](screenshots/recent.webp)
+
+### 04 HEX + 文本
+
+普通数据文件的初始视图。左侧是偏移，中间按四字节分色，右侧显示 ASCII。
+
+[![HEX + 文本](screenshots/hex.webp)](screenshots/hex.webp)
+
+### 05 十六进制
+
+每行显示 32 字节，列标按十六进制编号。
+
+[![十六进制](screenshots/hexonly.webp)](screenshots/hexonly.webp)
+
+### 06 二进制
+
+按字节分组显示 0 和 1，本例每行 96 位。
+
+[![二进制](screenshots/bits.webp)](screenshots/bits.webp)
+
+### 07 文本
+
+检查可打印字符，不可打印字节用点代替。
+
+[![文本](screenshots/text.webp)](screenshots/text.webp)
+
+### 08 比特位图
+
+每行 128 位，每位 8 像素，网格按字节分隔。
+
+[![比特位图](screenshots/bitmap.webp)](screenshots/bitmap.webp)
+
+### 09 LP32 帧定位
+
+打开带小端 32 位长度前缀的示例，输入帧号可跳到对应载荷。
+
+[![LP32 帧定位](screenshots/lp32.webp)](screenshots/lp32.webp)
+
+### 10 并排对照
+
+右侧只读窗口跟随左侧滚动和缩放。
+
+[![并排对照](screenshots/compare.webp)](screenshots/compare.webp)
+
+### 11 收起文件列表
+
+在「窗口」菜单隐藏文件列表，为长帧留出更多宽度。
+
+[![收起文件列表](screenshots/nolist.webp)](screenshots/nolist.webp)
+
+### 12 跟踪追加数据
+
+在「文件」菜单打开跟踪，底部显示跟踪状态。
+
+[![跟踪追加数据](screenshots/follow.webp)](screenshots/follow.webp)
+
+### 13 小窗口
+
+840 × 622 下折叠视图标签，参数分行排列。拖动分隔线可调整分析区高度。
+
+[![小窗口](screenshots/fields-small.webp)](screenshots/fields-small.webp)
+
+[返回目录](#bitraster-030-界面图册)
+
+## 位图与偏移
+
+### 14 十进制位定位
+
+使用从 0 开始的绝对位偏移。
+
+[![十进制位定位](screenshots/offset.webp)](screenshots/offset.webp)
+
+### 15 偏移单位
+
+可选十六进制字节.位、十进制字节.位或十进制位。
+
+[![偏移单位](screenshots/unit.webp)](screenshots/unit.webp)
+
+### 16 位图缩放
+
+展开 px/bit 列表，选择 1 到 24 的九个缩放档位。
+
+[![位图缩放](screenshots/zoom.webp)](screenshots/zoom.webp)
+
+### 17 位图图层
+
+切换原始位图、三种差分和字段着色。
+
+[![位图图层](screenshots/layers.webp)](screenshots/layers.webp)
+
+### 18 位图操作
+
+将光标设为行首，或复制已选位串。
+
+[![位图操作](screenshots/more.webp)](screenshots/more.webp)
+
+### 19 前帧差分
+
+突出相邻两帧之间发生变化的位置。
+
+[![前帧差分](screenshots/previous.webp)](screenshots/previous.webp)
+
+### 20 参考差分
+
+与已知发送文件逐位比较，查看差错的位置。
+
+[![参考差分](screenshots/reference.webp)](screenshots/reference.webp)
+
+### 21 基准帧差分
+
+把所选基准帧与后续帧比较。
+
+[![基准帧差分](screenshots/baseline.webp)](screenshots/baseline.webp)
+
+### 22 薄荷绿
+
+在偏好设置中更改原始位图配色。
+
+[![薄荷绿](screenshots/mint.webp)](screenshots/mint.webp)
+
+### 23 琥珀
+
+使用深色底和琥珀色数据点。
+
+[![琥珀](screenshots/amber.webp)](screenshots/amber.webp)
+
+### 24 白底黑点
+
+在浅色背景上识别置位位置。
+
+[![白底黑点](screenshots/paper.webp)](screenshots/paper.webp)
+
+### 25 深色分析区
+
+单独切换底部分析区的配色，位图配色保持不变。
+
+[![深色分析区](screenshots/dark.webp)](screenshots/dark.webp)
+
+[返回目录](#bitraster-030-界面图册)
+
+## 查找与分析
+
+### 26 查找面板
+
+按 Ctrl+F 打开。HEX 和位串支持问号通配。
+
+[![查找面板](screenshots/find.webp)](screenshots/find.webp)
+
+### 27 分析模式列表
+
+展开选择器可以看到 11 种模式。
+
+[![分析模式列表](screenshots/analysis-menu.webp)](screenshots/analysis-menu.webp)
+
+### 28 查找全部
+
+对 sample-errors.bin 搜索 D3A57C96，允许一位错误，命中 255 次。
+
+[![查找全部](screenshots/analysis-0.webp)](screenshots/analysis-0.webp)
+
+### 29 帧长候选
+
+在 32 至 512 位范围内搜索重复结构，结合间距与同步字判断候选。
+
+[![帧长候选](screenshots/analysis-1.webp)](screenshots/analysis-1.webp)
+
+### 30 同步码误码率
+
+示例同步码范围内有 33 个错误位，共检查 8,192 位。未知载荷不计入分母。
+
+[![同步码误码率](screenshots/analysis-2.webp)](screenshots/analysis-2.webp)
+
+### 31 参考文件误码率
+
+以 sample-128bit.bin 为参考，从 0 开始比较，32,768 位中有 34 个错误位。
+
+[![参考文件误码率](screenshots/analysis-3.webp)](screenshots/analysis-3.webp)
+
+### 32 PRBS 误码率
+
+自动识别 PRBS15，65,536 位中有 99 个错误位。图中显示分段误码率。
+
+[![PRBS 误码率](screenshots/analysis-4.webp)](screenshots/analysis-4.webp)
+
+### 33 位滑移与重同步
+
+在 telemetry-slip.bin 中查找同步位置前后移动的帧。
+
+[![位滑移与重同步](screenshots/analysis-5.webp)](screenshots/analysis-5.webp)
+
+### 34 推测帧结构
+
+对照样本检查推测的固定字段、计数器和高熵区域。
+
+[![推测帧结构](screenshots/analysis-6.webp)](screenshots/analysis-6.webp)
+
+### 35 检查计数器
+
+选择帧计数字段，定位跳变和重复值。
+
+[![检查计数器](screenshots/analysis-7.webp)](screenshots/analysis-7.webp)
+
+### 36 全帧列统计
+
+按列汇总 512 帧，查看固定区域和高熵载荷的分界。
+
+[![全帧列统计](screenshots/analysis-8.webp)](screenshots/analysis-8.webp)
+
+### 37 测量选区
+
+统计选区内 0 和 1 的数量、相邻位翻转次数和二元熵。
+
+[![测量选区](screenshots/analysis-9.webp)](screenshots/analysis-9.webp)
+
+### 38 精确帧长
+
+检查候选帧长与稳定列，确认后点击「应用帧长」。
+
+[![精确帧长](screenshots/analysis-10.webp)](screenshots/analysis-10.webp)
+
+[返回目录](#bitraster-030-界面图册)
+
+## 字段与数据处理
+
+### 39 从选区定义字段
+
+选择一段位串后按 F4，起点和位宽自动填入。
+
+[![从选区定义字段](screenshots/new-field.webp)](screenshots/new-field.webp)
+
+### 40 编辑字段
+
+双击温度字段，检查类型、位序、倍率和单位。
+
+[![编辑字段](screenshots/editor.webp)](screenshots/editor.webp)
+
+### 41 列统计 · 信息熵
+
+在列统计页切换三项指标，点击曲线定位到对应列。
+
+[![列统计 · 信息熵](screenshots/stats.webp)](screenshots/stats.webp)
+
+### 42 列统计 · 1 的比例
+
+对比不同列中 1 出现的频率。
+
+[![列统计 · 1 的比例](screenshots/ones.webp)](screenshots/ones.webp)
+
+### 43 列统计 · 翻转率
+
+观察同一列在相邻帧之间的变化频率。
+
+[![列统计 · 翻转率](screenshots/flip.webp)](screenshots/flip.webp)
+
+### 44 覆盖
+
+从选区起点覆盖指定数据，下面显示当前字节。
+
+[![覆盖](screenshots/edit.webp)](screenshots/edit.webp)
+
+### 45 插入
+
+在起点插入 HEX 字节或以 0b 开头的位串。
+
+[![插入](screenshots/insert.webp)](screenshots/insert.webp)
+
+### 46 删除
+
+指定要移除的位数。编辑可撤销，另存时写入新文件。
+
+[![删除](screenshots/delete.webp)](screenshots/delete.webp)
+
+### 47 变换与预览
+
+将字节内位反转与异或掩码串联，检查预览再应用。
+
+[![变换与预览](screenshots/transform.webp)](screenshots/transform.webp)
+
+### 48 变换操作列表
+
+选择字节交换、移位、交织、编解码或加扰等操作。
+
+[![变换操作列表](screenshots/transform-menu.webp)](screenshots/transform-menu.webp)
+
+### 49 按行提取与文件拆分
+
+按起点、位宽、步进和行数打包输出。下方可按字节拆分磁盘文件。
+
+[![按行提取与文件拆分](screenshots/extract.webp)](screenshots/extract.webp)
+
+### 50 书签与注释
+
+点击书签回到已记录的位偏移。
+
+[![书签与注释](screenshots/marks.webp)](screenshots/marks.webp)
+
+[返回目录](#bitraster-030-界面图册)
+
+## 顶部菜单
+
+### 51 文件
+
+打开、继续上次文件、另存、提取、保存工程和跟踪。
+
+[![文件](screenshots/menu-0.webp)](screenshots/menu-0.webp)
+
+### 52 编辑
+
+编辑、撤销、重做、复制和查找。
+
+[![编辑](screenshots/menu-1.webp)](screenshots/menu-1.webp)
+
+### 53 查看
+
+定位、基准帧、参考文件、位图导出和显示选项。
+
+[![查看](screenshots/menu-2.webp)](screenshots/menu-2.webp)
+
+### 54 分析
+
+通过菜单直接进入各项分析。
+
+[![分析](screenshots/menu-3.webp)](screenshots/menu-3.webp)
+
+### 55 字段
+
+查看曲线、定义字段、管理模板、导出 CSV 和打开书签。
+
+[![字段](screenshots/menu-4.webp)](screenshots/menu-4.webp)
+
+### 56 变换
+
+设置变换、批量处理、拼接与拆分。
+
+[![变换](screenshots/menu-5.webp)](screenshots/menu-5.webp)
+
+### 57 窗口
+
+管理文件列表与并排对照。
+
+[![窗口](screenshots/menu-6.webp)](screenshots/menu-6.webp)
+
+### 58 设置
+
+打开偏好设置、固定显示参数、导入导出预设和管理历史。
+
+[![设置](screenshots/menu-7.webp)](screenshots/menu-7.webp)
+
+### 59 帮助
+
+打开使用指南或遥测示例。
+
+[![帮助](screenshots/menu-8.webp)](screenshots/menu-8.webp)
+
+[返回目录](#bitraster-030-界面图册)
+
+## 文件、配置与帮助
+
+### 60 打开文件
+
+从文件选择器进入示例目录。
+
+[![打开文件](screenshots/open.webp)](screenshots/open.webp)
+
+### 61 另存数据
+
+为编辑后的数据选择新文件名。
+
+[![另存数据](screenshots/save.webp)](screenshots/save.webp)
+
+### 62 保存工程
+
+保存 .brproj 工程，原始数据文件需要一并保留。
+
+[![保存工程](screenshots/project.webp)](screenshots/project.webp)
+
+### 63 导出显示预设
+
+用 .brview 在不同文件间复用显示参数。
+
+[![导出显示预设](screenshots/preset.webp)](screenshots/preset.webp)
+
+### 64 拼接文件
+
+按左侧文件顺序合并原始数据，并选择输出位置。
+
+[![拼接文件](screenshots/join.webp)](screenshots/join.webp)
+
+### 65 导出字段 CSV
+
+导出每一帧的字段读数。
+
+[![导出字段 CSV](screenshots/export.webp)](screenshots/export.webp)
+
+### 66 偏好设置
+
+管理最近文件、启动恢复、按文件记忆、分析参数、窗口尺寸与配色。
+
+[![偏好设置](screenshots/prefs.webp)](screenshots/prefs.webp)
+
+### 67 使用指南
+
+按 F1 查看应用内说明。
+
+[![使用指南](screenshots/help.webp)](screenshots/help.webp)
+
+### 68 搜索指南
+
+搜索「误码率」，快速找到对齐要求和示例数值。
+
+[![搜索指南](screenshots/help-search.webp)](screenshots/help-search.webp)
+
+### 69 批量变换确认
+
+确认待处理文件数、变换序列和输出规则。
+
+[![批量变换确认](screenshots/batch.webp)](screenshots/batch.webp)
+
+### 70 丢弃修改确认
+
+关闭有未保存修改的文件时先确认。
+
+[![丢弃修改确认](screenshots/discard.webp)](screenshots/discard.webp)
+
+### 71 恢复设置确认
+
+恢复初始配置前可以取消。
+
+[![恢复设置确认](screenshots/reset.webp)](screenshots/reset.webp)
+
+[返回目录](#bitraster-030-界面图册)

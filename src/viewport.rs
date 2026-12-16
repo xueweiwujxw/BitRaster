@@ -261,13 +261,21 @@ impl Tab {
             View::HexAscii,
         ][self.v.mode];
         let bitmap = self.v.mode == 0;
-        let font = FontId::monospace(14.);
+        let font = FontId::monospace(if bitmap || outer.width() < 900. {
+            14.
+        } else {
+            15.
+        });
         let cw = ui.fonts(|f| f.glyph_width(&font, '0'));
         let pitch = self.pitch();
         let cell = ZOOMS[self.v.zoom] as f32;
         let unit = self.unit();
         let left = if bitmap {
-            124.
+            if outer.width() < 880. {
+                86.
+            } else {
+                124.
+            }
         } else {
             unit.field_width() as f32 * cw + 8.
         };
@@ -285,6 +293,12 @@ impl Tab {
         let last = self.bits().saturating_sub(self.origin.saturating_add(1)) / pitch;
         let mut line = self.top.saturating_sub(self.origin) / pitch;
         let xmax = self.v.width - cols;
+        let nbytes = cols.div_ceil(8);
+        let ascii = matches!(mode, View::HexAscii);
+        let has_hex = matches!(mode, View::Hex | View::HexAscii);
+        let reserve = if ascii { (nbytes + 6) as f32 * cw } else { cw };
+        let gap = ((data.width() - reserve) / nbytes as f32).clamp(3. * cw, 5.6 * cw);
+        let ascii_start = data.left() + gap * nbytes as f32 + 3. * cw;
         if interactive && response.hovered() {
             let (scroll, mods) = ui.input(|i| (i.raw_scroll_delta, i.modifiers));
             if bitmap && mods.command && scroll.y != 0. {
@@ -414,7 +428,27 @@ impl Tab {
                 );
             }
         } else {
-            txt(low, top, mode.heading(cols, unit, self.col), MUTED);
+            if has_hex {
+                txt(low, top, unit.heading().into(), MUTED);
+                for k in 0..nbytes {
+                    let j = self.col / 8 + k;
+                    if j < 256 {
+                        txt(data.left() + k as f32 * gap, top, format!("{j:02X}"), MUTED);
+                    } else if k == 0 {
+                        txt(data.left(), top, "HEX".into(), MUTED);
+                    }
+                }
+                if ascii {
+                    txt(ascii_start, top, "ASCII".into(), MUTED);
+                    p.vline(
+                        ascii_start - 1.7 * cw,
+                        data.y_range(),
+                        Stroke::new(1., BORDER),
+                    );
+                }
+            } else {
+                txt(low, top, mode.heading(cols, unit, self.col), MUTED);
+            }
             for (i, line) in self.paint.lines.iter().enumerate() {
                 let y = data.top() + i as f32 * dy;
                 if i % 2 != 0 {
@@ -426,17 +460,60 @@ impl Tab {
                 }
                 let (a, b) = line.split_at(unit.field_width());
                 txt(low, y + 11., a.trim().into(), MUTED);
-                txt(data.left(), y + 11., b.into(), INK);
+                if has_hex {
+                    for k in 0..nbytes {
+                        let Some(word) = b.get(3 * k..3 * k + 2) else {
+                            break;
+                        };
+                        if word.starts_with(' ') {
+                            break;
+                        }
+                        let color = if word == "00" {
+                            MUTED
+                        } else if k / 4 % 2 == 0 {
+                            INK
+                        } else {
+                            Color::from_rgb(35, 82, 156)
+                        };
+                        txt(data.left() + k as f32 * gap, y + 11., word.into(), color);
+                    }
+                    if ascii {
+                        if let Some(s) = b.get(nbytes * 3 + 3..) {
+                            txt(
+                                ascii_start,
+                                y + 11.,
+                                s.rsplit_once('|').map_or_else(
+                                    || s.into(),
+                                    |(data, tail)| format!("{data}{tail}"),
+                                ),
+                                TEAL,
+                            );
+                        }
+                    } else if let Some((_, tail)) = b.split_once("  [") {
+                        let k = b
+                            .split_ascii_whitespace()
+                            .take_while(|s| !s.starts_with('['))
+                            .count();
+                        txt(
+                            data.left() + k as f32 * gap,
+                            y + 11.,
+                            format!("[{tail}"),
+                            MUTED,
+                        );
+                    }
+                } else {
+                    txt(data.left(), y + 11., b.into(), INK);
+                }
             }
             if let Some(mouse) = response.hover_pos().filter(|a| data.contains(*a)) {
                 let n = ((mouse.x - data.left()) / cw) as usize;
                 let x = match mode {
                     View::Binary => n / 9 * 8 + (n % 9).min(7),
                     View::Text => n * 8,
-                    View::HexAscii if n >= cols.div_ceil(8) * 3 + 3 => {
-                        (n - cols.div_ceil(8) * 3 - 3) * 8
+                    View::HexAscii if mouse.x >= ascii_start => {
+                        ((mouse.x - ascii_start) / cw) as usize * 8
                     }
-                    _ => n / 3 * 8,
+                    _ => ((mouse.x - data.left()) / gap) as usize * 8,
                 };
                 hover = spec.position(x, ((mouse.y - data.top()) / dy) as usize);
             }
@@ -503,7 +580,7 @@ impl Tab {
                 View::Bitmap => x as f32 * cell,
                 View::Binary => (x + x / 8) as f32 * cw,
                 View::Text => (x / 8) as f32 * cw,
-                _ => (x / 8 * 3) as f32 * cw,
+                _ => (x / 8) as f32 * gap,
             };
             let right = if bitmap || matches!(mode, View::Binary) {
                 b

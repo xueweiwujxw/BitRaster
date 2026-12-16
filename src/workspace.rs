@@ -426,11 +426,17 @@ impl App {
         } else {
             Store::load(&settings_path())
         };
+        Self::with_store(store, arg, smoke)
+    }
+    fn with_store(store: Store, arg: Option<std::ffi::OsString>, smoke: bool) -> Self {
         let status = store.warning.clone().unwrap_or_else(|| "就绪".into());
         let sidebar = store.prefs.global.flag("group", true);
         let mut picker = FileDialog::new().allow_file_overwrite(false);
         let c = picker.config_mut();
         c.as_modal = true;
+        c.anchor = Some((egui::Align2::CENTER_CENTER, vec2(0., 0.)));
+        c.default_size = vec2(775., 515.);
+
         let l = &mut c.labels;
         l.title_select_file = "打开文件".into();
         l.title_save_file = "保存到新文件".into();
@@ -722,6 +728,31 @@ mod interaction_tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("samples")
             .join(name)
+    }
+    #[test]
+    fn tall_saved_panel_leaves_room_for_data_at_minimum_size() {
+        for size in [vec2(780., 500.), vec2(840., 622.), vec2(1440., 944.)] {
+            let store = Store::load(
+                &env::temp_dir().join(format!("br-height-test-{}", std::process::id())),
+            );
+            let mut app = App::with_store(store, None, true);
+            app.store.prefs.global.set("height", 1200);
+            let ctx = egui::Context::default();
+            fonts(&ctx);
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| app.draw(ctx).unwrap());
+            }
+            let t = &app.tabs[app.index];
+            assert!(t.panel == Panel::Fields);
+            assert!(
+                t.paint.visible > 0 && t.paint.rows > 0,
+                "no bitmap at {size:?}"
+            );
+        }
     }
     #[test]
     fn render_every_zoom_and_synchronize_an_independent_view() {

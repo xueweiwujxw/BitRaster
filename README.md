@@ -3,27 +3,43 @@
 [![Desktop builds](https://github.com/xueweiwujxw/BitRaster/actions/workflows/desktop.yml/badge.svg)](https://github.com/xueweiwujxw/BitRaster/actions/workflows/desktop.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-007366)](LICENSE)
 
-BitRaster is an offline Rust desktop tool for exploring bitstreams. Inspect a capture one frame per row, find synchronization words across byte boundaries, plot decoded fields and measure errors against known bits. All platforms use the same Chinese-language egui interface.
+**离线位流查看与帧分析工具**　·　Rust + egui　·　Windows / macOS / Linux
 
-BitRaster 用于离线查看和分析采集数据。可以把每帧排成一行，观察同步字、计数器、固定字段和载荷，点击曲线回到原始位偏移。普通文件首次打开使用十六进制和文本视图。
+[下载 v0.3.0](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.0)　·　[全部 71 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
 
-![BitRaster showing a 128-bit telemetry frame and its temperature trace](assets/desktop.png)
+把一帧排成一行，观察同步字、计数器和载荷，点击字段曲线跳回原始数据。普通文件首次打开显示 HEX + 文本。下图是「帮助 → 打开遥测示例」载入的 128 位帧。
+
+[![遥测示例，七个字段与温度曲线](assets/desktop.png)](docs/gallery.md)
+
+BitRaster is a native Rust desktop viewer for recorded bitstreams. Search across byte boundaries, visualize frame structure, decode fields and measure error rates against known data. The Chinese interface is shared across platforms. All analysis runs locally.
 
 ## 安装 / Install
 
-在 [GitHub Releases](https://github.com/xueweiwujxw/BitRaster/releases/latest) 的 **Assets** 中选择系统和处理器对应的安装包。校验文件为 `SHA256SUMS`。安装包内含示例，无需另外安装 Python、浏览器或 Rust。
+点击下面的系统或版本号直接下载对应的安装程序。安装包内含示例，无需另装浏览器、Python 或 Rust。
 
-| 平台 | 选择安装包 | 安装方式 |
+| 系统 | v0.3.0 安装包 | 如何安装 |
 | --- | --- | --- |
-| Windows x64 / ARM64 | `windows-x64-setup.exe` 或 `windows-arm64-setup.exe` | 双击安装，开始菜单打开 BitRaster |
-| macOS 15 及以上 | Apple 芯片用 `macos-arm64.pkg`，Intel 用 `macos-x86_64.pkg` | 双击安装，在「应用程序」打开 |
-| Ubuntu x86-64 | 22.04、24.04、26.04 LTS 或 26.10 对应的 `.deb` | 在下载目录运行 `sudo apt install ./文件名.deb` |
-| Fedora x86-64 | 44 或 45 对应的 `.rpm` | `sudo dnf install ./文件名.rpm` |
-| Rocky Linux x86-64 | 8、9 或 10 对应的 `.rpm` | `sudo dnf install ./文件名.rpm` |
+| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/BitRaster-0.3.0-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/BitRaster-0.3.0-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
+| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/BitRaster-0.3.0-macos-arm64.pkg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/BitRaster-0.3.0-macos-x86_64.pkg) | 双击 PKG 安装，从「应用程序」启动 |
+| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster_0.3.0-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster_0.3.0-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster_0.3.0-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster_0.3.0-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
+| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/bitraster-0.3.0-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
 
-Choose the installer for your architecture and distribution. Windows installers are unsigned. The macOS app is ad hoc signed. Its installer has no Developer ID signature or notarization. Local policies may block these packages. Verify the checksum before installation. Linux packages require a graphical session and a working OpenGL driver.
+[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.0/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
 
-卸载可使用 Windows「已安装的应用」、将 macOS 应用移到废纸篓，或在 Linux 使用 `sudo apt remove bitraster`、`sudo dnf remove bitraster`。用户配置单独保存。
+Windows 安装程序未签名。macOS 应用采用临时签名，安装包没有 Developer ID 签名，未经公证。系统策略可能阻止安装。Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置。
+
+## 界面预览 / Screenshots
+
+| [HEX + 文本](docs/screenshots/hex.webp) | [并排对照](docs/screenshots/compare.webp) |
+| --- | --- |
+| [![HEX 和 ASCII](docs/screenshots/hex.webp)](docs/screenshots/hex.webp) | [![双文件联动](docs/screenshots/compare.webp)](docs/screenshots/compare.webp) |
+| [PRBS 误码率](docs/screenshots/analysis-4.webp) | [列统计](docs/screenshots/stats.webp) |
+| [![PRBS 结果](docs/screenshots/analysis-4.webp)](docs/screenshots/analysis-4.webp) | [![信息熵曲线](docs/screenshots/stats.webp)](docs/screenshots/stats.webp) |
+
+**[打开完整图册](docs/gallery.md)**　·　[工作区与数据视图](docs/gallery.md#工作区与数据视图)　·　[位图与偏移](docs/gallery.md#位图与偏移)　·　[查找与分析](docs/gallery.md#查找与分析)　·　[字段与数据处理](docs/gallery.md#字段与数据处理)　·　[顶部菜单](docs/gallery.md#顶部菜单)　·　[文件、配置与帮助](docs/gallery.md#文件配置与帮助)
+
+新版将文件列表、视图切换和数据参数分区。字段改为可双击编辑的表格，分析结果可点击定位。小窗口会折叠视图标签，限制分析区高度，保留数据区。
 
 ## 快速上手 / First capture
 
@@ -31,6 +47,16 @@ Choose the installer for your architecture and distribution. Windows installers 
 2. 拖入普通文件，按 Ctrl+1 切换到比特位图。直接输入每行位数，选择 1 至 24 px/bit 的缩放档位。双击某一位设为行首。Ctrl+G 可选择十六进制字节.位、十进制字节.位或十进制位。macOS 用 Command 替代 Ctrl。
 3. Ctrl+F 查找，F4 从选区定义字段，F2 编辑，Ctrl+Z 撤销，Ctrl+Shift+S 另存数据。原始文件不会被覆盖。F6 开关分析区，F1 打开[可搜索的指南](assets/guide.txt)。
 4. 「设置 → 偏好设置」可以控制启动恢复、最近记录和按文件记忆。Windows 使用 `%LOCALAPPDATA%\BitRaster\settings.v1`。macOS 和 Linux 使用 `$XDG_CONFIG_HOME/bitraster/settings.v1`，默认在 `~/.config/bitraster/`。首次运行会从旧版 view.json 导入显示模式、行宽、位序、反相与最接近的缩放档位。工程文件引用原始数据，请一同保留。
+
+## 保存与恢复
+
+| 需要保留的内容 | 操作 |
+| --- | --- |
+| 重启后继续上次文件 | 「设置 → 偏好设置」开启记录最近文件和启动恢复 |
+| 每个文件独立的定位、字段和书签 | 开启「按文件记忆视图、定位、字段和书签」 |
+| 统一的新文件行宽和显示模式 | 「设置 → 固定当前显示参数」，或选择「新文件沿用上次显示」 |
+| 跨机器使用 | 导出 `.brview` 预设或 `.brfields` 字段模板。工程 `.brproj` 需要保留相应的数据文件 |
+| 已编辑的原始位串 | 使用「数据另存为」写入新文件。工程不会替你保存编辑后的字节 |
 
 ## 验证分析结果 / Reproducible examples
 
@@ -53,4 +79,4 @@ Use stable Rust (edition 2021). From the repository root run `cargo test --locke
 
 ## License
 
-Code is licensed under [MIT](LICENSE). The bundled BitRasterSC font is a renamed subset of Noto Sans CJK SC under the [SIL Open Font License](assets/OFL.txt). To refresh the UI subset, install fontTools and the Noto Sans CJK Regular collection and run `python3 scripts/subset_font.py` before rebuilding.
+Code is licensed under [MIT](LICENSE). DM Sans Regular and Bold are bundled for Latin text. The bundled BitRasterSC font is a renamed subset of Noto Sans CJK SC under the [SIL Open Font License](assets/OFL.txt). To refresh the UI subset, install fontTools and the Noto Sans CJK Regular collection and run `python3 scripts/subset_font.py` before rebuilding.
