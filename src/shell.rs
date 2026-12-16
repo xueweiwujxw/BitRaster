@@ -251,13 +251,7 @@ impl App {
                         t.v.mode = 0;
                         t.generation += 1
                     }
-                    19 => {
-                        t.panel = if t.panel == Panel::None {
-                            Panel::Results
-                        } else {
-                            Panel::None
-                        }
-                    }
+                    19 => t.toggle_panel(),
                     30..=40 => {
                         t.panel = Panel::Results;
                         t.form.action = (id - 30) as usize;
@@ -289,13 +283,7 @@ impl App {
                         self.store.prefs.global.set("pinned", true);
                         self.status = "新文件将使用固定显示参数".into()
                     }
-                    70..=74 => {
-                        t.v.mode = (id - 70) as usize;
-                        if id != 70 && t.v.stride != 1 {
-                            t.v.stride = 1;
-                            t.invalidate()
-                        }
-                    }
+                    70..=74 => t.switch_view((id - 70) as usize),
                     75 => t.v.zoom = 3,
                     76..=79 => {
                         let jump = t.pitch().saturating_mul(t.paint.rows as u64);
@@ -609,14 +597,15 @@ impl App {
                                 (0, "比特位图", Mark::Grid),
                             ] {
                                 if nav_tab(ui, title, icon, t.v.mode == i, true, 47.) {
-                                    command = Some(70 + i as u8);
+                                    t.switch_view(i);
+                                    ctx.request_repaint();
                                 }
                             }
                         } else {
                             ui.set_min_height(44.);
                             let mut mode = t.v.mode;
                             if combo(ui, "view", &mut mode, &VIEWS, 140.) {
-                                command = Some(70 + mode as u8);
+                                t.switch_view(mode);
                             }
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -625,7 +614,7 @@ impl App {
                                 .selectable_label(t.panel != Panel::None, "分析区   F6")
                                 .clicked()
                             {
-                                command = Some(19);
+                                t.toggle_panel();
                             }
                             let inv = ui.checkbox(&mut t.v.invert, "反相").changed();
                             let lsb = ui.checkbox(&mut t.v.lsb, "低位在前").changed();
@@ -714,11 +703,21 @@ impl App {
             self.status = e.to_string()
         }
         self.dialogs(ctx)?;
-        if self.last_save.elapsed().as_secs() > 2 {
-            self.save_prefs()?;
-        }
         if !self.smoke {
-            ctx.request_repaint_after(Duration::from_secs(3))
+            if ctx.input(|i| !i.events.is_empty() || i.pointer.any_down()) {
+                self.last_input = Instant::now();
+            }
+            let idle = Duration::from_millis(300).saturating_sub(self.last_input.elapsed());
+            let due = Duration::from_secs(3).saturating_sub(self.last_save.elapsed());
+            let wait = due.max(idle);
+            if wait.is_zero() {
+                // A sync to disk must not interrupt a continuous drag or wheel gesture.
+                self.last_save = Instant::now();
+                ctx.request_repaint_after(Duration::from_secs(3));
+                self.save_prefs()?;
+            } else {
+                ctx.request_repaint_after(wait);
+            }
         }
         Ok(())
     }

@@ -2,7 +2,10 @@
 // overlays never change the contents of the cached texture.
 #[derive(Default)]
 struct Paint {
-    key: Option<(GridSpec, bitraster::BitFormat, usize, usize, u64, usize)>,
+    key: Option<ViewKey>,
+    uv: TextureOrigin,
+    wheel: Wheel,
+    selecting: Option<(u64, bool)>,
     texture: Option<egui::TextureHandle>,
     image: Option<Arc<egui::ColorImage>>,
     lines: Vec<String>,
@@ -12,7 +15,145 @@ struct Paint {
     hover: Option<u64>,
     trace_key: Option<(u64, u64, usize, u64)>,
     trace: Vec<f64>,
+    field_key: Option<(u64, u64)>,
+    field_values: std::collections::HashMap<usize, String>,
 }
+type ViewKey = (GridSpec, bitraster::BitFormat, usize, usize, u64, usize);
+
+// Texture coordinates wrap at the edges. A move changes the UV origin and
+// replaces only the strips uncovered by the move, including diagonal moves.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+struct TextureOrigin {
+    x: usize,
+    y: usize,
+}
+
+impl TextureOrigin {
+    fn uv(self, cols: usize, rows: usize) -> Rect {
+        Rect::from_min_size(
+            pos2(self.x as f32 / cols as f32, self.y as f32 / rows as f32),
+            vec2(1., 1.),
+        )
+    }
+    fn moved(self, old: ViewKey, next: ViewKey) -> Option<(Self, Vec<([usize; 2], GridSpec)>)> {
+        let (prev, fmt, mode, layer, version, unit) = old;
+        let spec = next.0;
+        let shifted = GridSpec {
+            top: spec.top,
+            column: spec.column,
+            ..prev
+        };
+        if (shifted, fmt, mode, layer, version, unit) != next || mode != 0 {
+            return None;
+        }
+        let pitch = spec.pitch();
+        if prev.top.abs_diff(spec.top) % pitch != 0 {
+            return None;
+        }
+        let w = spec.cols;
+        let h = spec.rows;
+        let dx = prev.column.abs_diff(spec.column);
+        let dy = prev.top.abs_diff(spec.top) / pitch;
+        if dx >= w || dy >= h as u64 {
+            return None;
+        }
+        let dy = dy as usize;
+        let right = spec.column >= prev.column;
+        let down = spec.top >= prev.top;
+        let origin = Self {
+            x: (self.x + if right { dx } else { w - dx }) % w,
+            y: (self.y + if down { dy } else { h - dy }) % h,
+        };
+        // Split each logical strip at physical texture boundaries. Read all
+        // pieces before modifying the texture so a failed read leaves it intact.
+        let mut strips = Vec::with_capacity(4);
+        let mut strip = |x: usize, y: usize, width: usize, height: usize| {
+            if width == 0 || height == 0 {
+                return;
+            }
+            let px = (x + origin.x) % w;
+            let py = (y + origin.y) % h;
+            let a = width.min(w - px);
+            let b = height.min(h - py);
+            for (oy, ty, rows) in [(0, py, b), (b, 0, height - b)] {
+                for (ox, tx, cols) in [(0, px, a), (a, 0, width - a)] {
+                    if rows != 0 && cols != 0 {
+                        strips.push((
+                            [tx, ty],
+                            GridSpec {
+                                top: spec.row_start(y + oy),
+                                column: spec.column + x + ox,
+                                cols,
+                                rows,
+                                ..spec
+                            },
+                        ));
+                    }
+                }
+            }
+        };
+        strip(0, if down { h - dy } else { 0 }, w, dy);
+        strip(
+            if right { w - dx } else { 0 },
+            if down { 0 } else { dy },
+            dx,
+            h - dy,
+        );
+        Some((origin, strips))
+    }
+}
+
+impl Paint {
+    fn bitmap_pixels(&self) -> Option<std::borrow::Cow<'_, [Color]>> {
+        let image = self.image.as_ref()?;
+        let [w, h] = image.size;
+        let TextureOrigin { x, y } = self.uv;
+        if x == 0 && y == 0 {
+            return Some(std::borrow::Cow::Borrowed(&image.pixels));
+        }
+        let mut pixels = Vec::with_capacity(w * h);
+        for i in 0..h {
+            let at = (y + i) % h * w;
+            pixels.extend_from_slice(&image.pixels[at + x..at + w]);
+            pixels.extend_from_slice(&image.pixels[at..at + x]);
+        }
+        Some(std::borrow::Cow::Owned(pixels))
+    }
+}
+
+#[derive(Default)]
+struct Wheel {
+    remainder: egui::Vec2,
+    zoom: f32,
+    previous: Option<(usize, usize)>,
+}
+impl Wheel {
+    fn steps(&mut self, delta: egui::Vec2, unit: egui::Vec2) -> (isize, i64) {
+        // Preserve fractions across touchpad events instead of discarding slow
+        // horizontal movement or rounding each vertical event up to one row.
+        self.remainder += delta;
+        let x = (self.remainder.x / unit.x).trunc();
+        let y = (self.remainder.y / unit.y).trunc();
+        self.remainder -= vec2(x * unit.x, y * unit.y);
+        (x as isize, y as i64)
+    }
+    fn zoom_step(&mut self, delta: f32, discrete: bool) -> isize {
+        if discrete || delta.abs() >= 12. {
+            self.zoom = 0.;
+            return delta.signum() as isize;
+        }
+        self.zoom += delta;
+        let step = (self.zoom / 12.).trunc();
+        self.zoom -= step * 12.;
+        step as isize
+    }
+}
+fn anchored(start: u64, point: f32, old: f32, new: f32) -> u64 {
+    start
+        .saturating_add((point / old) as u64)
+        .saturating_sub((point / new) as u64)
+}
+
 fn bar(
     ui: &Ui,
     rect: Rect,
@@ -42,17 +183,50 @@ fn bar(
             Sense::hover()
         },
     );
-    let new = if let Some(pos) = r.interact_pointer_pos().filter(|_| interactive) {
-        let center = if vertical {
-            pos.y - rect.top()
+    let travel = (space - length).max(1.);
+    let local = |p: Pos2| {
+        if vertical {
+            p.y - rect.top()
         } else {
-            pos.x - rect.left()
-        };
-        (((center - length * 0.5) / (space - length).max(1.)).clamp(0., 1.) as f64 * last as f64)
-            .round() as u64
-    } else {
-        value
+            p.x - rect.left()
+        }
     };
+    let id = r.id.with("grab");
+    let mut new = value;
+    if interactive && (r.is_pointer_button_down_on() || r.drag_stopped() || r.clicked()) {
+        let (pos, press, pressed) = ui.input(|i| {
+            (
+                i.pointer.interact_pos(),
+                i.pointer.press_origin(),
+                i.pointer.primary_pressed(),
+            )
+        });
+        if let Some(pos) = pos {
+            let grab = ui.data_mut(|d| {
+                if !pressed {
+                    if let Some(grab) = d.get_temp::<(f32, u64)>(id) {
+                        return grab;
+                    }
+                }
+                let start = local(press.unwrap_or(pos));
+                let left = travel * (value as f64 / last as f64) as f32;
+                let at = if (left..=left + length).contains(&start) {
+                    value
+                } else {
+                    (((start - length * 0.5) / travel).clamp(0., 1.) as f64 * last as f64).round()
+                        as u64
+                };
+                d.insert_temp(id, (start, at));
+                (start, at)
+            });
+            // Keep the exact integer position when grabbing a long file.
+            let movement = ((local(pos) - grab.0) as f64 / travel as f64 * last as f64).round();
+            new = grab.1.saturating_add_signed(movement as i64).min(last);
+        }
+    }
+    if !r.is_pointer_button_down_on() {
+        ui.data_mut(|d| d.remove::<(f32, u64)>(id));
+    }
     let shift = (space - length) * new as f32 / last as f32;
     let (start, size) = if vertical {
         (vec2(2., shift), vec2(rect.width() - 4., length))
@@ -75,6 +249,145 @@ fn shade(c: Color) -> u32 {
     u32::from_be_bytes([0, c.r(), c.g(), c.b()])
 }
 impl Tab {
+    fn bitmap_region(&mut self, spec: GridSpec) -> Res<egui::ColorImage> {
+        let fmt = self.scope().fmt;
+        let layer = self.doc.lab.mode;
+        let g = Grid::load(&mut self.doc.raw, spec, fmt)?;
+        let peer = match (layer, self.reference.as_mut()) {
+            (2, Some(b)) => {
+                let mut other = spec;
+                other.bit_len = b.bit_len();
+                Some(Grid::load(b, other, fmt)?)
+            }
+            _ => None,
+        };
+        let previous = if layer == 1 {
+            let bit = if spec.top >= spec.pitch() {
+                spec.top - spec.pitch()
+            } else {
+                spec.top
+            };
+            Some(Grid::load(
+                &mut self.doc.raw,
+                GridSpec {
+                    top: bit,
+                    rows: 1,
+                    ..spec
+                },
+                fmt,
+            )?)
+        } else {
+            None
+        };
+        let basis = if layer == 3 {
+            Some(Grid::load(
+                &mut self.doc.raw,
+                GridSpec {
+                    top: self.doc.lab.base,
+                    rows: 1,
+                    ..spec
+                },
+                fmt,
+            )?)
+        } else {
+            None
+        };
+        let pair = match self.palette {
+            1 => (Color::from_rgb(18, 34, 55), Color::from_rgb(75, 229, 176)),
+            2 => (Color::from_rgb(21, 50, 84), Color::from_rgb(246, 179, 65)),
+            3 => (Color::WHITE, Color::BLACK),
+            _ => (Color::BLACK, Color::WHITE),
+        };
+        let mut pixels = Vec::with_capacity(g.values.len());
+        if layer == 4 {
+            let mut palette = vec![pair; spec.cols];
+            for (i, f) in self.doc.lab.fields.iter().enumerate() {
+                let lo = (f.start.div_ceil(spec.stride) as usize)
+                    .saturating_sub(spec.column)
+                    .min(spec.cols);
+                let hi = ((f.start + f.width as u64).div_ceil(spec.stride) as usize)
+                    .saturating_sub(spec.column)
+                    .min(spec.cols);
+                if lo < hi {
+                    palette[lo..hi].fill(PAIRS[i % PAIRS.len()]);
+                }
+            }
+            for row in g.values.chunks_exact(spec.cols) {
+                pixels.extend(
+                    row.iter()
+                        .zip(&palette)
+                        .map(|(&bit, &(off, on))| match bit {
+                            0 => off,
+                            1 => on,
+                            _ => PAPER,
+                        }),
+                );
+            }
+        } else if previous.is_none() && basis.is_none() && peer.is_none() {
+            let colors = [pair.0, pair.1, PAPER];
+            pixels.extend(g.values.iter().map(|&v| colors[v as usize]));
+        } else {
+            let changed = Color::from_rgb(219, 73, 33);
+            for (y, row) in g.values.chunks_exact(spec.cols).enumerate() {
+                let compare = if let Some(p) = &previous {
+                    if y == 0 {
+                        &p.values[..]
+                    } else {
+                        &g.values[(y - 1) * spec.cols..y * spec.cols]
+                    }
+                } else if let Some(p) = &basis {
+                    &p.values[..]
+                } else {
+                    &peer.as_ref().unwrap().values[y * spec.cols..(y + 1) * spec.cols]
+                };
+                pixels.extend(row.iter().zip(compare).map(|(&bit, &other)| {
+                    if bit <= 1 && other <= 1 && bit != other {
+                        changed
+                    } else {
+                        PAPER
+                    }
+                }));
+            }
+        }
+        Ok(egui::ColorImage {
+            size: [spec.cols, spec.rows],
+            pixels,
+        })
+    }
+    fn update_bitmap(&mut self, ctx: &Context, key: ViewKey) -> Res<()> {
+        let options = egui::TextureOptions::NEAREST_REPEAT;
+        let moved = self.paint.key.and_then(|old| self.paint.uv.moved(old, key));
+        if let Some((origin, strips)) = moved {
+            let patches = strips
+                .into_iter()
+                .map(|(pos, region)| self.bitmap_region(region).map(|img| (pos, img)))
+                .collect::<Res<Vec<_>>>()?;
+            let paint = &mut self.paint;
+            let image = Arc::make_mut(paint.image.as_mut().unwrap());
+            let texture = paint.texture.as_mut().unwrap();
+            for ([x, y], patch) in patches {
+                let width = patch.size[0];
+                for (i, row) in patch.pixels.chunks_exact(width).enumerate() {
+                    let dst = (y + i) * image.size[0] + x;
+                    image.pixels[dst..dst + width].copy_from_slice(row);
+                }
+                texture.set_partial([x, y], patch, options);
+            }
+            paint.uv = origin;
+        } else {
+            let image = Arc::new(self.bitmap_region(key.0)?);
+            let paint = &mut self.paint;
+            paint.uv = TextureOrigin::default();
+            paint.image = Some(image.clone());
+            paint.lines.clear();
+            if let Some(tex) = paint.texture.as_mut() {
+                tex.set(image, options);
+            } else {
+                paint.texture = Some(ctx.load_texture("viewport", image, options));
+            }
+        }
+        Ok(())
+    }
     fn load_view(&mut self, ctx: &Context, spec: GridSpec, mode: View) -> Res<()> {
         let fmt = self.scope().fmt;
         let layer = self.doc.lab.mode;
@@ -82,110 +395,10 @@ impl Tab {
         if self.paint.key == Some(key) {
             return Ok(());
         }
-        let paint = &mut self.paint;
-        paint.loads += 1;
         if self.v.mode == 0 {
-            let g = Grid::load(&mut self.doc.raw, spec, fmt)?;
-            let peer = match (layer, self.reference.as_mut()) {
-                (2, Some(b)) => {
-                    let mut other = spec;
-                    other.bit_len = b.bit_len();
-                    Some(Grid::load(b, other, fmt)?)
-                }
-                _ => None,
-            };
-            let previous = if layer == 1 {
-                let bit = if spec.top >= spec.pitch() {
-                    spec.top - spec.pitch()
-                } else {
-                    spec.top
-                };
-                Some(Grid::load(
-                    &mut self.doc.raw,
-                    GridSpec {
-                        top: bit,
-                        rows: 1,
-                        ..spec
-                    },
-                    fmt,
-                )?)
-            } else {
-                None
-            };
-            let basis = if layer == 3 {
-                Some(Grid::load(
-                    &mut self.doc.raw,
-                    GridSpec {
-                        top: self.doc.lab.base,
-                        rows: 1,
-                        ..spec
-                    },
-                    fmt,
-                )?)
-            } else {
-                None
-            };
-            let pair = match self.palette {
-                1 => (Color::from_rgb(18, 34, 55), Color::from_rgb(75, 229, 176)),
-                2 => (Color::from_rgb(21, 50, 84), Color::from_rgb(246, 179, 65)),
-                3 => (Color::WHITE, Color::BLACK),
-                _ => (Color::BLACK, Color::WHITE),
-            };
-            let mut palette = vec![pair; spec.cols];
-            if layer == 4 {
-                for (i, f) in self.doc.lab.fields.iter().enumerate() {
-                    let a = f.start.div_ceil(spec.stride) as usize;
-                    let b = (f.start + f.width as u64).div_ceil(spec.stride) as usize;
-                    let lo = a.saturating_sub(spec.column).min(spec.cols);
-                    let hi = b.saturating_sub(spec.column).min(spec.cols);
-                    if lo < hi {
-                        palette[lo..hi].fill(PAIRS[i % PAIRS.len()])
-                    }
-                }
-            }
-            let mut pixels = Vec::with_capacity(g.values.len());
-            for (i, &bit) in g.values.iter().enumerate() {
-                let x = i % spec.cols;
-                let cmp = if let Some(p) = &previous {
-                    Some(if i >= spec.cols {
-                        g.values[i - spec.cols]
-                    } else {
-                        p.values[x]
-                    })
-                } else if let Some(p) = &basis {
-                    Some(p.values[x])
-                } else {
-                    peer.as_ref().map(|p| p.values[i])
-                };
-                let color = if bit > 1 || cmp == Some(2) {
-                    PAPER
-                } else if let Some(y) = cmp {
-                    if y != bit {
-                        Color::from_rgb(219, 73, 33)
-                    } else {
-                        PAPER
-                    }
-                } else if bit == 1 {
-                    palette[x].1
-                } else {
-                    palette[x].0
-                };
-                pixels.push(color);
-            }
-            // Reuse the same pixel allocation for upload and optional BMP output.
-            let image = Arc::new(egui::ColorImage {
-                size: [spec.cols, spec.rows],
-                pixels,
-            });
-            paint.image = Some(image.clone());
-            paint.lines.clear();
-            if let Some(tex) = paint.texture.as_mut() {
-                tex.set(image, egui::TextureOptions::NEAREST)
-            } else {
-                paint.texture =
-                    Some(ctx.load_texture("viewport", image, egui::TextureOptions::NEAREST))
-            }
+            self.update_bitmap(ctx, key)?;
         } else {
+            let paint = &mut self.paint;
             paint.image = None;
             paint.texture = None;
             paint.lines = view::render(
@@ -199,6 +412,8 @@ impl Tab {
             .map(str::to_owned)
             .collect();
         }
+        let paint = &mut self.paint;
+        paint.loads += 1;
         paint.visible = spec.cols;
         paint.rows = spec.rows;
         paint.key = Some(key);
@@ -268,7 +483,7 @@ impl Tab {
         });
         let cw = ui.fonts(|f| f.glyph_width(&font, '0'));
         let pitch = self.pitch();
-        let cell = ZOOMS[self.v.zoom] as f32;
+        let mut cell = ZOOMS[self.v.zoom] as f32;
         let unit = self.unit();
         let left = if bitmap {
             if outer.width() < 880. {
@@ -280,6 +495,50 @@ impl Tab {
             unit.field_width() as f32 * cw + 8.
         };
         let data = Rect::from_min_max(outer.min + vec2(left, 29.), outer.max - vec2(14., 14.));
+        let last = self.bits().saturating_sub(self.origin.saturating_add(1)) / pitch;
+        let mut line = self.top.saturating_sub(self.origin) / pitch;
+        let wheel = &mut self.paint.wheel;
+        if wheel.previous != Some((self.v.mode, self.v.zoom)) {
+            *wheel = Wheel {
+                previous: Some((self.v.mode, self.v.zoom)),
+                ..Wheel::default()
+            };
+        }
+        let mut delta = egui::Vec2::ZERO;
+        if let Some(point) = response.hover_pos().filter(|_| interactive) {
+            let (scroll, cmd, discrete) = ui.input(|i| {
+                (
+                    i.raw_scroll_delta,
+                    i.modifiers.command || i.modifiers.ctrl,
+                    i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::MouseWheel {
+                                unit: egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page,
+                                ..
+                            }
+                        )
+                    }),
+                )
+            });
+            if bitmap && cmd && scroll.y != 0. {
+                let step = wheel.zoom_step(scroll.y, discrete);
+                let zoom = self.v.zoom.saturating_add_signed(step).min(ZOOMS.len() - 1);
+                if zoom != self.v.zoom {
+                    let next = ZOOMS[zoom] as f32;
+                    let offset = point - data.min;
+                    line = anchored(line, offset.y, cell, next);
+                    self.col = anchored(self.col as u64, offset.x, cell, next) as usize;
+                    self.v.zoom = zoom;
+                    cell = next;
+                    wheel.remainder = egui::Vec2::ZERO;
+                    wheel.previous = Some((self.v.mode, zoom));
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                delta = -scroll;
+            }
+        }
         let dy = if bitmap { cell } else { 23. };
         let rows = (data.height() / dy).floor().clamp(1., 8192.) as usize;
         let cols = (if bitmap {
@@ -290,8 +549,6 @@ impl Tab {
         .max(1)
         .min(self.v.width)
         .min(16_777_216 / rows);
-        let last = self.bits().saturating_sub(self.origin.saturating_add(1)) / pitch;
-        let mut line = self.top.saturating_sub(self.origin) / pitch;
         let xmax = self.v.width - cols;
         let nbytes = cols.div_ceil(8);
         let ascii = matches!(mode, View::HexAscii);
@@ -299,24 +556,17 @@ impl Tab {
         let reserve = if ascii { (nbytes + 6) as f32 * cw } else { cw };
         let gap = ((data.width() - reserve) / nbytes as f32).clamp(3. * cw, 5.6 * cw);
         let ascii_start = data.left() + gap * nbytes as f32 + 3. * cw;
-        if interactive && response.hovered() {
-            let (scroll, mods) = ui.input(|i| (i.raw_scroll_delta, i.modifiers));
-            if bitmap && mods.command && scroll.y != 0. {
-                self.v.zoom = self
-                    .v
-                    .zoom
-                    .saturating_add_signed(scroll.y.signum() as isize)
-                    .min(ZOOMS.len() - 1);
-            } else if mods.shift || scroll.x != 0. {
-                let delta = if scroll.x != 0. { scroll.x } else { scroll.y };
-                self.col = self
-                    .col
-                    .saturating_add_signed((-delta / cell).round() as isize);
-            } else if scroll.y != 0. {
-                line = line.saturating_add_signed(
-                    ((-scroll.y / dy).abs().ceil() * -scroll.y.signum()) as i64,
-                )
-            }
+        let q = mode.column_quantum();
+        if delta != egui::Vec2::ZERO {
+            let dx = match mode {
+                View::Bitmap => cell,
+                View::Text => cw,
+                View::Binary => 9. * cw,
+                _ => gap,
+            };
+            let (x, y) = wheel.steps(delta, vec2(dx, dy));
+            self.col = self.col.saturating_add_signed(x.saturating_mul(q as isize));
+            line = line.saturating_add_signed(y);
         }
         let bottom = Rect::from_min_max(
             pos2(data.left(), outer.bottom() - 12.),
@@ -326,7 +576,6 @@ impl Tab {
             pos2(outer.right() - 12., data.top()),
             pos2(outer.right(), data.bottom()),
         );
-        let q = if bitmap { 1 } else { 8 };
         self.col = bar(
             ui,
             bottom,
@@ -347,7 +596,11 @@ impl Tab {
             rows as u64,
             interactive,
         );
-        self.top = self.origin + index * pitch;
+        let new_top = self.origin + index * pitch;
+        if self.top != new_top && self.panel == Panel::Fields {
+            ui.ctx().request_repaint();
+        }
+        self.top = new_top;
         let spec = GridSpec {
             base: 0,
             bit_len: self.bits(),
@@ -378,6 +631,26 @@ impl Tab {
         let low = outer.left() + 8.;
         let top = outer.top() + 13.;
         let mut hover = None;
+        let button = egui::PointerButton::Primary;
+        let (press, point, down, pressed, mods) = ui.input(|i| {
+            (
+                i.pointer.press_origin(),
+                i.pointer.interact_pos(),
+                i.pointer.primary_down(),
+                i.pointer.primary_pressed(),
+                i.modifiers,
+            )
+        });
+        let selecting = interactive
+            && (response.dragged_by(button)
+                || response.drag_stopped_by(button)
+                || response.is_pointer_button_down_on() && down);
+        let pointer = if selecting {
+            point
+        } else {
+            response.hover_pos()
+        };
+        let pressed_bit;
         if bitmap {
             txt(low, top, unit.ruler_label().into(), MUTED);
             let step = 8 * ((74. / (cell * 8.)).ceil() as usize);
@@ -405,12 +678,7 @@ impl Tab {
             let target =
                 Rect::from_min_size(data.min, vec2(cols as f32 * cell, rows as f32 * cell));
             if let Some(tex) = &self.paint.texture {
-                p.image(
-                    tex.id(),
-                    target,
-                    Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
-                    Color::WHITE,
-                );
+                p.image(tex.id(), target, self.paint.uv.uv(cols, rows), Color::WHITE);
             }
             if self.v.grid && cell >= 3. {
                 let pen = Stroke::new(1., Color::from_rgba_unmultiplied(120, 145, 176, 125));
@@ -421,11 +689,17 @@ impl Tab {
                     p.hline(target.x_range(), data.top() + i as f32 * cell, pen);
                 }
             }
-            if let Some(mouse) = response.hover_pos().filter(|a| target.contains(*a)) {
-                hover = spec.position(
+            let hit = |mouse: Pos2| {
+                spec.position(
                     ((mouse.x - data.left()) / cell) as usize,
                     ((mouse.y - data.top()) / cell) as usize,
-                );
+                )
+            };
+            pressed_bit = press.filter(|p| target.contains(*p)).and_then(hit);
+            if let Some(mouse) =
+                pointer.filter(|a| target.contains(*a) || selecting && pressed_bit.is_some())
+            {
+                hover = hit(target.shrink(0.01).clamp(mouse));
             }
         } else {
             if has_hex {
@@ -449,6 +723,9 @@ impl Tab {
             } else {
                 txt(low, top, mode.heading(cols, unit, self.col), MUTED);
             }
+            // A HEX page repeats the same 256 labels. Share their laid-out
+            // glyphs for this pass, without retaining font atlas UVs across DPI changes.
+            let mut labels: [Option<Arc<egui::Galley>>; 256] = std::array::from_fn(|_| None);
             for (i, line) in self.paint.lines.iter().enumerate() {
                 let y = data.top() + i as f32 * dy;
                 if i % 2 != 0 {
@@ -475,7 +752,17 @@ impl Tab {
                         } else {
                             Color::from_rgb(35, 82, 156)
                         };
-                        txt(data.left() + k as f32 * gap, y + 11., word.into(), color);
+                        let Ok(byte) = u8::from_str_radix(word, 16) else {
+                            break;
+                        };
+                        let galley = labels[byte as usize].get_or_insert_with(|| {
+                            p.layout_no_wrap(word.to_owned(), font.clone(), Color::PLACEHOLDER)
+                        });
+                        let pos = pos2(
+                            data.left() + k as f32 * gap,
+                            y + 11. - galley.size().y * 0.5,
+                        );
+                        p.galley(pos, galley.clone(), color);
                     }
                     if ascii {
                         if let Some(s) = b.get(nbytes * 3 + 3..) {
@@ -505,7 +792,7 @@ impl Tab {
                     txt(data.left(), y + 11., b.into(), INK);
                 }
             }
-            if let Some(mouse) = response.hover_pos().filter(|a| data.contains(*a)) {
+            let hit = |mouse: Pos2| {
                 let n = ((mouse.x - data.left()) / cw) as usize;
                 let x = match mode {
                     View::Binary => n / 9 * 8 + (n % 9).min(7),
@@ -515,29 +802,44 @@ impl Tab {
                     }
                     _ => ((mouse.x - data.left()) / gap) as usize * 8,
                 };
-                hover = spec.position(x, ((mouse.y - data.top()) / dy) as usize);
+                spec.position(x, ((mouse.y - data.top()) / dy) as usize)
+            };
+            pressed_bit = press.filter(|p| data.contains(*p)).and_then(hit);
+            hover = pointer.filter(|p| data.contains(*p)).and_then(hit);
+        }
+        if pressed || !selecting && !response.clicked() {
+            self.paint.selecting = None;
+        }
+        if selecting || response.clicked() {
+            if let Some(bit) = hover {
+                let (first, rect) = *self.paint.selecting.get_or_insert_with(|| {
+                    (
+                        if mods.shift {
+                            self.caret
+                        } else {
+                            pressed_bit.unwrap_or(bit)
+                        },
+                        mods.alt,
+                    )
+                });
+                self.sel = Some(Selection {
+                    first,
+                    last: bit,
+                    rect,
+                });
+                if self.caret != bit {
+                    self.caret = bit;
+                    self.fmt_offset();
+                    ui.ctx().request_repaint();
+                }
+                if response.double_clicked() {
+                    self.set_origin(bit);
+                    ui.ctx().request_repaint();
+                }
             }
         }
-        if let Some(bit) = hover {
-            if response.clicked() || response.drag_started() || response.dragged() {
-                let anchor = if response.dragged() {
-                    self.sel.map_or(bit, |v| v.first)
-                } else if ui.input(|i| i.modifiers.shift) {
-                    self.caret
-                } else {
-                    bit
-                };
-                self.sel = Some(Selection {
-                    first: anchor,
-                    last: bit,
-                    rect: ui.input(|i| i.modifiers.alt),
-                });
-                self.caret = bit;
-                self.fmt_offset();
-            }
-            if response.double_clicked() {
-                self.set_origin(bit)
-            }
+        if !down {
+            self.paint.selecting = None;
         }
         if self.paint.hover != hover {
             self.paint.hover = hover;

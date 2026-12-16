@@ -74,6 +74,7 @@ struct App {
     smoke: bool,
     ticks: u32,
     last_save: Instant,
+    last_input: Instant,
     focus: Option<&'static str>,
 }
 fn textfile(p: &Path) -> Res<String> {
@@ -235,6 +236,20 @@ impl Tab {
     fn bits(&self) -> u64 {
         self.doc.raw.bit_len()
     }
+    fn switch_view(&mut self, mode: usize) {
+        self.v.mode = mode;
+        if mode != 0 && self.v.stride != 1 {
+            self.v.stride = 1;
+            self.invalidate();
+        }
+    }
+    fn toggle_panel(&mut self) {
+        self.panel = if self.panel == Panel::None {
+            Panel::Results
+        } else {
+            Panel::None
+        };
+    }
     fn fmt_offset(&mut self) {
         self.offset = self.unit().format(self.caret, false)
     }
@@ -249,6 +264,7 @@ impl Tab {
     }
     fn invalidate(&mut self) {
         self.generation += 1;
+        self.paint.wheel = Wheel::default();
         self.report = Arc::new(Output::Empty);
         if let Some(j) = self.job.take() {
             j.stop.store(true, Ordering::Relaxed)
@@ -472,6 +488,7 @@ impl App {
             smoke,
             ticks: 0,
             last_save: Instant::now(),
+            last_input: Instant::now(),
             focus: None,
         };
         let target = if smoke {
@@ -657,13 +674,12 @@ impl App {
             }
             Pick::Bitmap => {
                 let paint = &t.paint;
-                let image = paint
-                    .image
-                    .as_ref()
+                let pixels = paint
+                    .bitmap_pixels()
                     .filter(|_| t.v.mode == 0)
                     .ok_or_else(|| err("请先切换到比特位图"))?;
                 studio::create_output(&p, |w| {
-                    grid::write_bitmap(w, paint.visible, paint.rows, &image.pixels, |c| shade(*c))
+                    grid::write_bitmap(w, paint.visible, paint.rows, &pixels, |c| shade(*c))
                 })?;
             }
             Pick::Open => unreachable!(),

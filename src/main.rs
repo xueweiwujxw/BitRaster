@@ -200,6 +200,11 @@ fn main() -> eframe::Result<()> {
             .with_min_inner_size([780., 500.])
             .with_icon(icon()),
         vsync: true,
+        #[cfg(windows)]
+        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+            desired_maximum_frame_latency: Some(1),
+            ..Default::default()
+        },
         ..Default::default()
     };
     eframe::run_native(
@@ -217,3 +222,6 @@ include!("analysis.rs");
 include!("viewport.rs");
 include!("interface.rs");
 include!("shell.rs");
+
+#[cfg(test)]
+mod viewport_tests;
