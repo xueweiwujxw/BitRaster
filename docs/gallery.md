@@ -1,10 +1,10 @@
-# BitRaster 0.3.0 界面图册
+# BitRaster 0.3.2 界面图册
 
-[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.0)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
+[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.2)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
 
-[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
+[右键菜单](#右键菜单)　·　[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
 
-共 71 张。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
+共 80 张。前 71 张采自 0.3.0，最后 9 张展示 0.3.2 的右键菜单。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
 
 ## 工作区与数据视图
 
@@ -455,3 +455,59 @@
 [![恢复设置确认](screenshots/reset.webp)](screenshots/reset.webp)
 
 [返回目录](#bitraster-030-界面图册)
+
+## 右键菜单
+
+### 72 位图选区
+
+在橙色框内右键，原来的 16 位 × 10 行选区会保留。可以复制、测量、提取或定义字段。按 Esc 收起菜单。
+
+[![位图选区](screenshots/context-bitmap.webp)](screenshots/context-bitmap.webp)
+
+### 73 HEX 与文本
+
+右键选中一个字节时，两侧同步高亮。复制 HEX 按当前位序读取，每个字节输出两位十六进制数。
+
+[![HEX 与文本](screenshots/context-hex.webp)](screenshots/context-hex.webp)
+
+### 74 左侧偏移栏
+
+右键点左侧偏移栏可选整行。用此行作差分基准时，取点击的行。
+
+[![左侧偏移栏](screenshots/context-gutter.webp)](screenshots/context-gutter.webp)
+
+### 75 文件列表
+
+右键点另一个已打开的文件，选择与当前文件并排对照。复制路径或关闭未修改的后台文件会保留当前视图。
+
+[![文件列表](screenshots/context-files.webp)](screenshots/context-files.webp)
+
+### 76 查找与分析结果
+
+右键一条匹配记录就能复制以制表符分隔的整行，也能跳到匹配位置或保存起点书签。
+
+[![查找与分析结果](screenshots/context-result.webp)](screenshots/context-result.webp)
+
+### 77 字段与曲线
+
+直接操作右键点到的字段。可复制首行读数、复制定义、查看曲线或编辑字段。
+
+[![字段与曲线](screenshots/context-field.webp)](screenshots/context-field.webp)
+
+### 78 书签与备注
+
+右键点书签可修改备注、复制位偏移或移除。修改备注时位置保持不变。
+
+[![书签与备注](screenshots/context-mark.webp)](screenshots/context-mark.webp)
+
+### 79 文本输入框
+
+偏移、查找、字段和备注等输入框支持剪切、复制、粘贴和全选。右键点在所选文字内会保留选择。
+
+[![文本输入框](screenshots/context-text.webp)](screenshots/context-text.webp)
+
+### 80 小窗口
+
+在靠近右下角的位置打开菜单。窗口宽度为 840 像素，菜单仍在窗口内。
+
+[![小窗口](screenshots/context-small.webp)](screenshots/context-small.webp)
