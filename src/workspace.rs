@@ -12,6 +12,8 @@ enum Panel {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
+    Join,
+    Compare,
     Open,
     Save,
     Template,
@@ -29,6 +31,7 @@ enum Pick {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ask {
+    Batch,
     Close,
     Exit,
     Reset,
@@ -51,6 +54,8 @@ struct Tab {
     follow: bool,
     last_check: Instant,
     reference: Option<Binary<File>>,
+    peer: Option<Box<Tab>>,
+    palette: usize,
     generation: u64,
 }
 struct App {
@@ -128,15 +133,18 @@ impl Tab {
                 a,
                 b,
                 c.unwrap_or(0),
-                m.num("column", 0, v.width as u64 - 1) as usize,
+                m.num("col", 0, v.width as u64 - 1) as usize,
             );
             doc.lab.fields =
                 lab::Settings::fields_from(m.get("fields").unwrap_or(""), i64::MAX as u64)
                     .unwrap_or_default();
             doc.lab.mode = m.num("layer", 0, 4) as usize;
-            doc.lab.chain = m.get("chain").unwrap_or("").into();
+            doc.lab.base = m.num("base", 0, bits.saturating_sub(1));
+            doc.lab.active =
+                m.num("active", 0, doc.lab.fields.len().saturating_sub(1) as u64) as usize;
+            doc.lab.chain = m.get("recipe").unwrap_or("").into();
             doc.lab.marks = m
-                .get("notes")
+                .get("marks")
                 .unwrap_or("")
                 .lines()
                 .filter_map(|l| {
@@ -145,14 +153,37 @@ impl Tab {
                     (k < bits).then_some((k, n.to_string()))
                 })
                 .collect();
-            if m.flag("fields_open", false) {
-                panel = Panel::Fields;
-            }
+            panel = match m.get("panel") {
+                Some("search") => Panel::Results,
+                Some("fields") => Panel::Fields,
+                Some("marks") => Panel::Marks,
+                Some("stats") => Panel::Stats,
+                Some("edit") => Panel::Edit,
+                Some("transform") => Panel::Transform,
+                Some("extract") => Panel::Extract,
+                None if m.flag("lab", false) => match m.num("page", 0, 5) {
+                    0 => Panel::Stats,
+                    1 => Panel::Fields,
+                    4 => Panel::Transform,
+                    5 => Panel::Marks,
+                    _ => Panel::Results,
+                },
+                _ => Panel::None,
+            };
         }
         let offset = OffsetFormat::ALL[v.unit].format(caret, false);
         let mut form = Form::default();
-        if let Some(word) = global.child("search").get("pattern") {
+        let search = global.child("search");
+        if let Some(word) = search.get("pattern") {
             form.word = word.to_owned();
+            form.kind = search.num("kind", 0, 2) as usize;
+            form.aligned = search.flag("aligned", false);
+            form.tol = search.num("tolerance", 0, 65536);
+            form.rows = search.num("rows", 32, i64::MAX as u64).max(3);
+            form.stable = search.num("stable", 2, i64::MAX as u64).max(1);
+        }
+        if v.mode != 0 {
+            v.stride = 1;
         }
         Ok(Self {
             doc,
@@ -172,6 +203,8 @@ impl Tab {
             follow: false,
             last_check: Instant::now(),
             reference: None,
+            peer: None,
+            palette: global.num("colors", 0, 3) as usize,
             generation: 0,
         })
     }
@@ -275,14 +308,30 @@ impl Tab {
         let mut m = self.v.save();
         m.set("origin", self.origin);
         m.set("top", self.top);
-        m.set("column", self.col);
+        m.set("col", self.col);
         m.set("cursor", self.caret);
         m.set("fields", self.doc.lab.template());
         m.set("layer", self.doc.lab.mode);
-        m.set("chain", &self.doc.lab.chain);
-        m.set("fields_open", self.panel == Panel::Fields);
+        if store.prefs.global.flag("params", true) {
+            m.set("recipe", &self.doc.lab.chain);
+        }
+        m.set("base", self.doc.lab.base);
+        m.set("active", self.doc.lab.active);
         m.set(
-            "notes",
+            "panel",
+            match self.panel {
+                Panel::Fields => "fields",
+                Panel::Results => "search",
+                Panel::Marks => "marks",
+                Panel::Edit => "edit",
+                Panel::Stats => "stats",
+                Panel::Transform => "transform",
+                Panel::Extract => "extract",
+                Panel::None => "none",
+            },
+        );
+        m.set(
+            "marks",
             self.doc
                 .lab
                 .marks
@@ -448,10 +497,17 @@ impl App {
             t.remember(&mut self.store)
         }
         if let Some(t) = self.tabs.get(self.index) {
-            self.store.prefs.global.set("last", t.v.save().encode());
+            if !t.doc.project {
+                self.store.prefs.global.set("last", t.v.save().encode());
+            }
             if self.store.prefs.global.flag("params", true) {
                 let mut s = Values::default();
                 s.set("pattern", &t.form.word);
+                s.set("kind", t.form.kind);
+                s.set("aligned", t.form.aligned);
+                s.set("tolerance", t.form.tol);
+                s.set("rows", t.form.rows);
+                s.set("stable", t.form.stable);
                 self.store.prefs.global.set("search", s.encode())
             }
         }
@@ -495,6 +551,7 @@ impl App {
     fn browse(&mut self, kind: Pick) {
         let name = match kind {
             Pick::Save => "edited.bin",
+            Pick::Join => "joined.bin",
             Pick::Fields => "fields.brfields",
             Pick::Project => "analysis.brproj",
             Pick::Export => "report.csv",
@@ -525,8 +582,23 @@ impl App {
                 .global
                 .set("directory", dir.to_string_lossy())
         }
-        if kind == Pick::Open {
-            return self.open(&p);
+        match kind {
+            Pick::Open => return self.open(&p),
+            Pick::Compare => {
+                let peer = Tab::open(&p, &self.store)?;
+                let t = self
+                    .tabs
+                    .get_mut(self.index)
+                    .ok_or_else(|| err("请先打开文件"))?;
+                t.peer = Some(Box::new(peer));
+                self.status = "右侧为只读对照，滚动和缩放跟随左侧".into();
+                return Ok(());
+            }
+            Pick::Join => {
+                let paths = self.tabs.iter().map(|t| t.doc.path.clone()).collect();
+                return self.tabs[self.index].start(Work::Join(paths, p));
+            }
+            _ => {}
         }
         let t = self
             .tabs
@@ -555,8 +627,13 @@ impl App {
                     v.width as u64 * v.stride,
                 )?;
                 t.v = v;
-                t.doc.lab.fields = fields;
-                t.doc.lab.active = 0;
+                if !fields.is_empty() {
+                    t.doc.lab.fields = fields;
+                    t.doc.lab.active = 0;
+                    t.panel = Panel::Fields;
+                    t.doc.lab.mode = 4;
+                    t.generation += 1;
+                }
                 t.set_origin(0);
             }
             Pick::Ref => {
@@ -574,11 +651,13 @@ impl App {
             }
             Pick::Bitmap => {
                 let paint = &t.paint;
-                if t.v.mode != 0 || paint.pixels.is_empty() {
-                    return Err(err("请先切换到比特位图"));
-                }
+                let image = paint
+                    .image
+                    .as_ref()
+                    .filter(|_| t.v.mode == 0)
+                    .ok_or_else(|| err("请先切换到比特位图"))?;
                 studio::create_output(&p, |w| {
-                    grid::write_bitmap(w, paint.visible, paint.rows, &paint.pixels)
+                    grid::write_bitmap(w, paint.visible, paint.rows, &image.pixels, |c| shade(*c))
                 })?;
             }
             Pick::Open => unreachable!(),
@@ -586,5 +665,134 @@ impl App {
         }
         self.status = format!("已完成    {}", p.display());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn restore_legacy_bookmarks_position_and_field_choice() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("samples/telemetry.bin")
+            .canonicalize()
+            .unwrap();
+        let dir = env::temp_dir().join(format!("bitraster-restore-test-{}", std::process::id()));
+        let path = dir.join("settings.v1");
+        let mut store = Store::load(&path);
+        let doc = Document::open(&file).unwrap();
+        let mut m = Values::default();
+        m.set("view", 0);
+        m.set("columns", 128);
+        m.set("col", 24);
+        m.set("top", 256);
+        m.set("cursor", 288);
+        m.set("recipe", "rev | xor:55AA");
+        m.set("marks", "278 check\n");
+        m.set("lab", true);
+        m.set("page", 1);
+        m.set("fields", include_str!("../samples/telemetry.brfields"));
+        m.set("active", 2);
+        store
+            .prefs
+            .remember(&file.to_string_lossy(), &doc.revision, m);
+        store.prefs.global.set("size", "1440 900 1");
+        store.flush().unwrap();
+        for _ in 0..2 {
+            let mut store = Store::load(&path);
+            assert_eq!(window_size(&store.prefs.global), [1440., 900., 1.]);
+            let t = Tab::open(&file, &store).unwrap();
+            assert_eq!((t.top, t.caret, t.col), (256, 288, 24));
+            assert_eq!(t.doc.lab.chain, "rev | xor:55AA");
+            assert_eq!(t.doc.lab.active, 2);
+            assert_eq!(t.doc.lab.marks, vec![(278, "check".to_owned())]);
+            assert!(t.panel == Panel::Fields);
+            t.remember(&mut store);
+            store.flush().unwrap();
+        }
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod interaction_tests {
+    use super::*;
+    fn data(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("samples")
+            .join(name)
+    }
+    #[test]
+    fn render_every_zoom_and_synchronize_an_independent_view() {
+        let store =
+            Store::load(&env::temp_dir().join(format!("br-display-test-{}", std::process::id())));
+        let mut t = Tab::open(&data("sample-errors.bin"), &store).unwrap();
+        assert_eq!(t.v.mode, 4);
+        t.peer = Some(Box::new(
+            Tab::open(&data("sample-128bit.bin"), &store).unwrap(),
+        ));
+        let ctx = egui::Context::default();
+        fonts(&ctx);
+        let draw = |t: &mut Tab, width: f32| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 600.))),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    t.tools(ui, &mut None, &mut None).unwrap();
+                    t.canvases(ui).unwrap();
+                });
+            });
+        };
+        for zoom in 0..ZOOMS.len() {
+            t.v.mode = 0;
+            t.v.zoom = zoom;
+            t.jump(128).unwrap();
+            for width in [780., 1360.] {
+                draw(&mut t, width);
+                let peer = t.peer.as_ref().unwrap();
+                assert_eq!(peer.v, t.v);
+                assert_eq!(peer.top, t.top);
+                assert!(t.paint.visible > 0 && peer.paint.visible > 0);
+                assert_eq!(t.paint.visible, peer.paint.visible);
+                assert_eq!(t.paint.rows, peer.paint.rows);
+                let image = t.paint.image.as_ref().unwrap();
+                assert_ne!(
+                    image.pixels[0],
+                    peer.paint.image.as_ref().unwrap().pixels[0]
+                );
+                let mut bmp = Vec::new();
+                grid::write_bitmap(
+                    &mut bmp,
+                    t.paint.visible,
+                    t.paint.rows,
+                    &image.pixels,
+                    |c| shade(*c),
+                )
+                .unwrap();
+                assert_eq!(&bmp[..2], b"BM");
+                assert_eq!(bmp.len(), 54 + image.pixels.len() * 4);
+                assert_eq!(&bmp[54..58], &shade(image.pixels[0]).to_le_bytes());
+            }
+        }
+        for view in 1..=4 {
+            t.v.mode = view;
+            draw(&mut t, 1360.);
+            assert!(!t.paint.lines.is_empty());
+            let n = t.paint.loads;
+            draw(&mut t, 1360.);
+            assert_eq!(n, t.paint.loads);
+        }
+    }
+    #[test]
+    fn search_utf8_question_mark_as_literal() {
+        let form = Form {
+            kind: 2,
+            word: "a?测".into(),
+            ..Form::default()
+        };
+        assert_eq!(form.code().unwrap().known, 40);
     }
 }

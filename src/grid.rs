@@ -275,11 +275,12 @@ fn append_bit_text(
     Ok(())
 }
 
-pub fn write_bitmap(
+pub fn write_bitmap<T>(
     mut output: impl io::Write,
     cols: usize,
     rows: usize,
-    pixels: &[u32],
+    pixels: &[T],
+    color: impl Fn(&T) -> u32,
 ) -> io::Result<()> {
     let width = i32::try_from(cols).map_err(io::Error::other)?;
     let height = i32::try_from(rows).map_err(io::Error::other)?;
@@ -308,7 +309,7 @@ pub fn write_bitmap(
     for values in pixels.chunks_exact(cols) {
         row.clear();
         for value in values {
-            row.extend_from_slice(&value.to_le_bytes());
+            row.extend_from_slice(&color(value).to_le_bytes());
         }
         output.write_all(&row)?;
     }

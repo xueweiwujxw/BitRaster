@@ -30,7 +30,11 @@ fn chart(ui: &mut Ui, points: &[f64], label: &str) -> Option<usize> {
         return None;
     }
     ui.colored_label(
-        MUTED,
+        if ui.visuals().dark_mode {
+            Color::LIGHT_GRAY
+        } else {
+            MUTED
+        },
         format!("{label}    ·    最小 {lo:.4}    最大 {hi:.4}"),
     );
     let (r, res) = ui.allocate_exact_size(
@@ -270,7 +274,7 @@ impl Tab {
                     combo(ui, "analysis", &mut f.action, &ACTIONS, 128.);
                     if matches!(f.action, 0 | 2 | 5) {
                         if f.action != 5 {
-                            ui.checkbox(&mut f.hex, "HEX");
+                            combo(ui, "encoding", &mut f.kind, &["HEX", "位串", "UTF-8"], 82.);
                         }
                         let w = ui.add(
                             egui::TextEdit::singleline(&mut f.word)
@@ -611,6 +615,14 @@ impl Tab {
                     "当前行距 {} 位。按位紧密打包，末字节不足时补零。",
                     sc.pitch
                 ));
+                ui.separator();
+                ui.label("拆分磁盘原件，输出到同目录，依次追加 .0001、.0002。已完成的分片会保留。");
+                ui.horizontal_wrapped(|ui| {
+                    number(ui, "每片字节数", &mut self.form.chunk, 1, i64::MAX as u64);
+                    if ui.button("开始拆分").clicked() {
+                        result = self.start(Work::Split(self.doc.path.clone()));
+                    }
+                });
             }
         }
         result
@@ -709,7 +721,7 @@ impl Tab {
                             if *k == 1 {
                                 width = Some(v.span);
                                 self.form.word = v.data.clone();
-                                self.form.hex = true
+                                self.form.kind = 0
                             }
                         }
                     }

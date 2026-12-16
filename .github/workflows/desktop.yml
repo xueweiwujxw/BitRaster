@@ -162,6 +162,7 @@ jobs:
     needs: [windows, macos, linux, verify]
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v6

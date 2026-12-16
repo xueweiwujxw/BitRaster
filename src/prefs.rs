@@ -183,9 +183,15 @@ impl Preferences {
         if !self.global.flag("params", true) {
             self.global.drop_prefix("param.");
             self.global.del("search");
+            for m in &mut self.docs {
+                m.del("recipe");
+                m.del("chain");
+            }
         }
         if !self.global.flag("window", true) {
             self.global.del("size");
+            self.global.del("height");
+            self.global.del("sidebar_width");
         }
     }
     pub fn encode(&self) -> String {
@@ -239,6 +245,61 @@ impl Preferences {
     }
 }
 
+// v0.1 on Linux and macOS wrote exactly these five scalar settings using
+// json.dump. Accept only its flat schema and leave the source file untouched.
+fn legacy_display(path: &Path) -> Option<Display> {
+    if path.file_name()? != "settings.v1" {
+        return None;
+    }
+    let path = path.with_file_name("view.json");
+    let meta = fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > 1024 {
+        return None;
+    }
+    let input = fs::read_to_string(path).ok()?;
+    let mut pairs = BTreeMap::new();
+    let fields = input.trim().strip_prefix('{')?.strip_suffix('}')?;
+    for pair in fields.split(',') {
+        let (k, v) = pair.split_once(':')?;
+        let k = k.trim().strip_prefix('"')?.strip_suffix('"')?;
+        if pairs.insert(k, v.trim()).is_some() {
+            return None;
+        }
+    }
+    if pairs.len() != 5 {
+        return None;
+    }
+    let flag = |k: &str| match *pairs.get(k)? {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
+    };
+    let mode = match *pairs.get("mode")? {
+        r#""Hex + ASCII""# => 4,
+        r#""Bitmap""# => 0,
+        r#""Bits""# => 1,
+        _ => return None,
+    };
+    let width = pairs.get("width")?.parse::<usize>().ok()?;
+    let scale = pairs.get("scale")?.parse::<i32>().ok()?;
+    if !(1..=i64::MAX as usize).contains(&width) || !(1..=32).contains(&scale) {
+        return None;
+    }
+    let zoom = ZOOMS
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, z)| z.abs_diff(scale))?
+        .0;
+    Some(Display {
+        mode,
+        width,
+        zoom,
+        lsb: flag("lsb")?,
+        invert: flag("invert")?,
+        ..Values::default().display()
+    })
+}
+
 pub struct Store {
     pub prefs: Preferences,
     pub file: PathBuf,
@@ -268,7 +329,11 @@ impl Store {
                     }
                 }
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                if let Some(v) = legacy_display(path) {
+                    s.prefs.global.set("last", v.save().encode());
+                }
+            }
             _ => s.warning = Some("无法加载本地设置，请检查配置目录或文件大小。".into()),
         }
         s

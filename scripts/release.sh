@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+expected="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+[[ "$TAG" == "$expected" ]] || { echo "Version mismatch: $TAG vs $expected"; exit 1; }
 cd packages
 shopt -s nullglob
 version=${TAG#v}
@@ -12,6 +14,15 @@ for f in "${packages[@]}"; do
     file "$f"
 done
 sha256sum "${packages[@]}" > SHA256SUMS
+# All release assets must be the exact bytes produced by the tested jobs.
+gh api "repos/$GH_REPO/actions/runs/$BUILD/artifacts" --paginate \
+    --jq '.artifacts[] | select(.expired == false) | [.digest, .name] | @tsv' > build-digests.tsv
+while read -r hash filename; do
+    grep -Fxq "$(printf 'sha256:%s\t%s' "$hash" "$filename")" build-digests.tsv || {
+        echo "Unverified artifact: $filename"
+        exit 1
+    }
+done < SHA256SUMS
 gh release create "$TAG" --target "$GITHUB_SHA" --title "BitRaster $TAG" \
     --notes "Windows 请下载 setup.exe，macOS 选择对应芯片的 PKG，Ubuntu 使用 DEB，Fedora 和 Rocky Linux 使用对应版本的 RPM。安装后在帮助菜单打开遥测示例。Windows 安装程序未签名，macOS 安装包未经开发者签名或公证。
 

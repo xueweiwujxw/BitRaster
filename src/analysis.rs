@@ -15,7 +15,8 @@ const ACTIONS: [&str; 11] = [
 struct Form {
     action: usize,
     word: String,
-    hex: bool,
+    kind: usize,
+    chunk: u64,
     tol: u64,
     aligned: bool,
     reference: PathBuf,
@@ -43,7 +44,8 @@ impl Default for Form {
         Self {
             action: 0,
             word: "D3A57C96".into(),
-            hex: true,
+            kind: 0,
+            chunk: 1048576,
             tol: 0,
             aligned: false,
             reference: PathBuf::new(),
@@ -68,7 +70,24 @@ impl Default for Form {
         }
     }
 }
+impl Form {
+    fn code(&self) -> Res<Code> {
+        if self.kind == 2 {
+            let mut hex = String::new();
+            for c in self.word.bytes() {
+                use std::fmt::Write;
+                write!(&mut hex, "{c:02X}").unwrap();
+            }
+            Code::parse(&hex, true)
+        } else {
+            Code::parse(&self.word, self.kind == 0)
+        }
+    }
+}
 enum Work {
+    Split(PathBuf),
+    Join(Vec<PathBuf>, PathBuf),
+    Batch(Vec<PathBuf>),
     Analyze,
     Transform,
     Export(Pick, PathBuf),
@@ -197,6 +216,45 @@ fn run_work(
         }
     };
     match work {
+        Work::Split(file) => {
+            let parts = transform::split(&file, f.chunk, stop)?;
+            Ok(Output::Info(format!("已在源目录生成 {parts} 个分片")))
+        }
+        Work::Join(files, path) => {
+            studio::create_output(&path, |w| {
+                transform::concatenate(&files, w, stop).map(|_| ())
+            })?;
+            Ok(Output::Done(false))
+        }
+        Work::Batch(files) => {
+            if lab.chain.trim().is_empty() {
+                return Err(err("请先设置变换步骤"));
+            }
+            let mut done = 0;
+            let mut failed = Vec::new();
+            for path in files {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(err("任务已取消，已完成的文件会保留"));
+                }
+                let process = || -> Res<()> {
+                    let mut input = Binary::new(File::open(&path)?)?;
+                    let size = input.bit_len();
+                    let bits = transform::read(&mut input, 0, size, &lab.chain, stop)?;
+                    let mut out = path.as_os_str().to_owned();
+                    out.push(".out");
+                    studio::create_output(Path::new(&out), |w| w.write_all(&lab::pack(&bits)))
+                };
+                match process() {
+                    Ok(()) => done += 1,
+                    Err(e) => failed.push(format!("{}  {e}", path.display())),
+                }
+            }
+            Ok(Output::Info(format!(
+                "已处理 {done} 个文件，失败 {} 个\n{}",
+                failed.len(),
+                failed.join("\n")
+            )))
+        }
         Work::Transform => {
             if fmt != Default::default() {
                 return Err(err("变换使用原始位序，请关闭反相和低位在前"));
@@ -211,7 +269,7 @@ fn run_work(
             0 => Output::Report(studio::search(
                 &mut b,
                 fmt,
-                &Code::parse(&f.word, f.hex)?,
+                &f.code()?,
                 at,
                 f.tol,
                 f.aligned,
@@ -224,7 +282,7 @@ fn run_work(
             2 => Output::Report(studio::sync_ber(
                 &mut b,
                 fmt,
-                &Code::parse(&f.word, f.hex)?,
+                &f.code()?,
                 at,
                 pitch,
                 0,

@@ -4,7 +4,7 @@
 struct Paint {
     key: Option<(GridSpec, bitraster::BitFormat, usize, usize, u64, usize)>,
     texture: Option<egui::TextureHandle>,
-    pixels: Vec<u32>,
+    image: Option<Arc<egui::ColorImage>>,
     lines: Vec<String>,
     visible: usize,
     rows: usize,
@@ -13,7 +13,15 @@ struct Paint {
     trace_key: Option<(u64, u64, usize, u64)>,
     trace: Vec<f64>,
 }
-fn bar(ui: &Ui, rect: Rect, vertical: bool, value: u64, last: u64, page: u64) -> u64 {
+fn bar(
+    ui: &Ui,
+    rect: Rect,
+    vertical: bool,
+    value: u64,
+    last: u64,
+    page: u64,
+    interactive: bool,
+) -> u64 {
     if last == 0 {
         return 0;
     }
@@ -28,9 +36,13 @@ fn bar(ui: &Ui, rect: Rect, vertical: bool, value: u64, last: u64, page: u64) ->
     let r = ui.interact(
         rect,
         ui.id().with(("scroll", vertical)),
-        Sense::click_and_drag(),
+        if interactive {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        },
     );
-    let new = if let Some(pos) = r.interact_pointer_pos() {
+    let new = if let Some(pos) = r.interact_pointer_pos().filter(|_| interactive) {
         let center = if vertical {
             pos.y - rect.top()
         } else {
@@ -113,7 +125,13 @@ impl Tab {
             } else {
                 None
             };
-            let mut palette = vec![(Color::WHITE, Color::BLACK); spec.cols];
+            let pair = match self.palette {
+                1 => (Color::from_rgb(18, 34, 55), Color::from_rgb(75, 229, 176)),
+                2 => (Color::from_rgb(21, 50, 84), Color::from_rgb(246, 179, 65)),
+                3 => (Color::WHITE, Color::BLACK),
+                _ => (Color::BLACK, Color::WHITE),
+            };
+            let mut palette = vec![pair; spec.cols];
             if layer == 4 {
                 for (i, f) in self.doc.lab.fields.iter().enumerate() {
                     let a = f.start.div_ceil(spec.stride) as usize;
@@ -126,8 +144,6 @@ impl Tab {
                 }
             }
             let mut pixels = Vec::with_capacity(g.values.len());
-            paint.pixels.clear();
-            paint.pixels.reserve(g.values.len());
             for (i, &bit) in g.values.iter().enumerate() {
                 let x = i % spec.cols;
                 let cmp = if let Some(p) = &previous {
@@ -155,12 +171,14 @@ impl Tab {
                     palette[x].0
                 };
                 pixels.push(color);
-                paint.pixels.push(shade(color));
             }
-            let image = egui::ColorImage {
+            // Reuse the same pixel allocation for upload and optional BMP output.
+            let image = Arc::new(egui::ColorImage {
                 size: [spec.cols, spec.rows],
                 pixels,
-            };
+            });
+            paint.image = Some(image.clone());
+            paint.lines.clear();
             if let Some(tex) = paint.texture.as_mut() {
                 tex.set(image, egui::TextureOptions::NEAREST)
             } else {
@@ -168,6 +186,8 @@ impl Tab {
                     Some(ctx.load_texture("viewport", image, egui::TextureOptions::NEAREST))
             }
         } else {
+            paint.image = None;
+            paint.texture = None;
             paint.lines = view::render(
                 &mut self.doc.raw,
                 spec,
@@ -184,9 +204,52 @@ impl Tab {
         paint.key = Some(key);
         Ok(())
     }
-    fn canvas(&mut self, ui: &mut Ui) -> Res<()> {
-        let (outer, response) =
-            ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    fn canvases(&mut self, ui: &mut Ui) -> Res<()> {
+        if self.peer.is_none() {
+            return self.canvas(ui, true);
+        }
+        let mut close = false;
+        let result = ui.columns(2, |c| -> Res<()> {
+            c[0].horizontal(|ui| {
+                ui.add(egui::Label::new(self.name()).truncate());
+            });
+            self.canvas(&mut c[0], true)?;
+            let peer = self.peer.as_mut().unwrap();
+            c[1].horizontal(|ui| {
+                close = ui.small_button("关闭对照").clicked();
+                ui.add(egui::Label::new(format!("只读   {}", peer.name())).truncate());
+            });
+            peer.v = self.v;
+            peer.origin = self.origin;
+            peer.top = self.top;
+            peer.col = self.col;
+            peer.caret = self.caret;
+            peer.sel = self.sel;
+            if peer.palette != self.palette || peer.doc.lab.mode != 0 {
+                peer.palette = self.palette;
+                peer.doc.lab.mode = 0;
+                peer.generation += 1;
+            }
+            if peer.top >= peer.bits() {
+                c[1].label("对照文件已结束");
+                return Ok(());
+            }
+            peer.canvas(&mut c[1], false)
+        });
+        if close {
+            self.peer = None;
+        }
+        result
+    }
+    fn canvas(&mut self, ui: &mut Ui, interactive: bool) -> Res<()> {
+        let (outer, response) = ui.allocate_exact_size(
+            ui.available_size(),
+            if interactive {
+                Sense::click_and_drag()
+            } else {
+                Sense::hover()
+            },
+        );
         if outer.width() < 245. || outer.height() < 75. {
             return Ok(());
         }
@@ -222,7 +285,7 @@ impl Tab {
         let last = self.bits().saturating_sub(self.origin.saturating_add(1)) / pitch;
         let mut line = self.top.saturating_sub(self.origin) / pitch;
         let xmax = self.v.width - cols;
-        if response.hovered() {
+        if interactive && response.hovered() {
             let (scroll, mods) = ui.input(|i| (i.raw_scroll_delta, i.modifiers));
             if bitmap && mods.command && scroll.y != 0. {
                 self.v.zoom = self
@@ -257,10 +320,19 @@ impl Tab {
             self.col.min(xmax) as u64,
             xmax as u64,
             cols as u64,
+            interactive,
         ) as usize
             / q
             * q;
-        let index = bar(ui, side, true, line.min(last), last, rows as u64);
+        let index = bar(
+            ui,
+            side,
+            true,
+            line.min(last),
+            last,
+            rows as u64,
+            interactive,
+        );
         self.top = self.origin + index * pitch;
         let spec = GridSpec {
             base: 0,

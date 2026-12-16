@@ -32,7 +32,8 @@ const MENUS: &[(&str, &[(u8, &str)])] = &[
             (17, "选择差分参考…"),
             (18, "导出 BMP…"),
             (19, "显示 / 隐藏分析区   F6"),
-            (20, "显示 / 隐藏文件列表"),
+            (66, "切换深色分析区"),
+            (50, "位图配色…"),
         ],
     ),
     (
@@ -62,11 +63,27 @@ const MENUS: &[(&str, &[(u8, &str)])] = &[
             (46, "书签与注释   Ctrl+D"),
         ],
     ),
-    ("变换", &[(47, "设置变换与预览")]),
+    (
+        "变换",
+        &[
+            (47, "设置变换与预览"),
+            (61, "批量处理已打开的文件…"),
+            (62, "按列表顺序拼接磁盘原件…"),
+            (63, "按字节拆分…"),
+        ],
+    ),
+    (
+        "窗口",
+        &[
+            (20, "显示 / 隐藏文件列表"),
+            (64, "并排对照文件…"),
+            (65, "关闭对照"),
+        ],
+    ),
     (
         "设置",
         &[
-            (50, "偏好设置"),
+            (50, "偏好设置   Ctrl+,"),
             (51, "固定当前显示参数"),
             (52, "新文件沿用上次显示"),
             (53, "导出配置预设…"),
@@ -95,6 +112,7 @@ fn key(ctx: &Context) -> Option<u8> {
                 (C, 13),
                 (F, 30),
                 (G, 14),
+                (Comma, 50),
                 (B, 15),
                 (M, 39),
                 (D, 46),
@@ -124,7 +142,19 @@ fn key(ctx: &Context) -> Option<u8> {
 }
 impl App {
     fn command(&mut self, id: u8, ctx: &Context) -> Res<()> {
+        if matches!(id, 61 | 62)
+            && self
+                .tabs
+                .iter()
+                .any(|t| t.doc.history.dirty() || t.doc.history.undo())
+        {
+            return Err(err(
+                "批量处理和拼接读取磁盘原件，请先另存并重新打开编辑后的文件",
+            ));
+        }
         let file = match id {
+            62 => Some(Pick::Join),
+            64 => Some(Pick::Compare),
             1 => Some(Pick::Open),
             4 => Some(Pick::Save),
             6 => Some(Pick::Project),
@@ -170,6 +200,10 @@ impl App {
             }
             56 => self.ask = Some(Ask::Reset),
             60 => self.help = true,
+            66 => {
+                let g = &mut self.store.prefs.global;
+                g.set("dark", !g.flag("dark", false));
+            }
             _ => {
                 let t = self
                     .tabs
@@ -235,6 +269,15 @@ impl App {
                     42 => t.new_field(),
                     46 => t.panel = Panel::Marks,
                     47 => t.panel = Panel::Transform,
+                    61 => {
+                        t.panel = Panel::Transform;
+                        if t.doc.lab.chain.trim().is_empty() {
+                            return Err(err("请先设置变换步骤，再选择批量处理"));
+                        }
+                        self.ask = Some(Ask::Batch);
+                    }
+                    63 => t.panel = Panel::Extract,
+                    65 => t.peer = None,
                     51 => {
                         self.store.prefs.global.set("preset", t.v.save().encode());
                         self.store.prefs.global.set("pinned", true);
@@ -282,7 +325,8 @@ impl App {
                         ("recent", "记录最近打开的文件", true),
                         ("resume", "启动时继续上次文件", false),
                         ("remember", "按文件记忆视图、定位、字段和书签", true),
-                        ("params", "保留查找内容", true),
+                        ("params", "保留查找内容和变换参数", true),
+                        ("window", "记住窗口大小和面板尺寸", true),
                     ] {
                         let mut v = g.flag(k, default);
                         if ui.checkbox(&mut v, s).changed() {
@@ -290,6 +334,27 @@ impl App {
                         }
                     }
                     ui.separator();
+                    let mut colors = g.num("colors", 0, 3) as usize;
+                    ui.horizontal(|ui| {
+                        ui.label("原始位图配色");
+                        if combo(
+                            ui,
+                            "colors",
+                            &mut colors,
+                            &["黑底白点", "薄荷绿", "琥珀", "白底黑点"],
+                            134.,
+                        ) {
+                            g.set("colors", colors);
+                            for t in &mut self.tabs {
+                                t.palette = colors;
+                                t.generation += 1;
+                            }
+                        }
+                    });
+                    let mut dark = g.flag("dark", false);
+                    if ui.checkbox(&mut dark, "深色分析区").changed() {
+                        g.set("dark", dark);
+                    }
                     ui.label("设置自动保存，编辑后的数据需要另存。");
                     ui.monospace(self.store.file.to_string_lossy());
                 });
@@ -321,11 +386,20 @@ impl App {
         }
         if let Some(mode) = self.ask {
             egui::Modal::new(egui::Id::new("confirm")).show(ctx, |ui| {
-                ui.heading(if mode == Ask::Reset {
+                ui.heading(if mode == Ask::Batch {
+                    "批量变换列表中所有磁盘原件？"
+                } else if mode == Ask::Reset {
                     "恢复初始设置？"
                 } else {
                     "丢弃未保存的修改或停止当前任务？"
                 });
+                if mode == Ask::Batch {
+                    ui.label(format!(
+                        "共 {} 个文件。每个文件最多 16 MiB，输出文件追加 .out，保留已完成的结果。",
+                        self.tabs.len()
+                    ));
+                    ui.label(&self.tabs[self.index].doc.lab.chain);
+                }
                 ui.horizontal(|ui| {
                     if ui.button("取消").clicked() {
                         self.ask = None
@@ -333,6 +407,12 @@ impl App {
                     if action(ui, "确定") {
                         self.ask = None;
                         match mode {
+                            Ask::Batch => {
+                                let paths = self.tabs.iter().map(|t| t.doc.path.clone()).collect();
+                                if let Err(e) = self.tabs[self.index].start(Work::Batch(paths)) {
+                                    self.status = e.to_string();
+                                }
+                            }
                             Ask::Close => self.close(),
                             Ask::Exit => {
                                 self.exit = true;
@@ -345,6 +425,7 @@ impl App {
                                     t.v = Values::default().display();
                                     t.set_origin(0);
                                     t.form = Default::default();
+                                    t.palette = 0;
                                     t.doc.lab.mode = 0
                                 }
                                 self.status = "已恢复默认显示，保留打开文件的字段和书签".into()
@@ -357,6 +438,27 @@ impl App {
         Ok(())
     }
     fn draw(&mut self, ctx: &Context) -> Res<()> {
+        let g = &mut self.store.prefs.global;
+        if g.flag("window", true) && !self.smoke {
+            let (maximized, size) = ctx.input(|i| {
+                (
+                    i.viewport().maximized.unwrap_or(false),
+                    i.viewport().inner_rect,
+                )
+            });
+            if let Some(rect) = size.filter(|r| r.width() >= 780. && r.height() >= 500.) {
+                let [w, h, _] = window_size(g);
+                let (w, h) = if maximized {
+                    (w, h)
+                } else {
+                    (rect.width(), rect.height())
+                };
+                g.set(
+                    "size",
+                    format!("{} {} {}", w.round(), h.round(), u8::from(maximized)),
+                );
+            }
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.exit {
             if self
                 .tabs
@@ -403,7 +505,12 @@ impl App {
                 for &(name, items) in MENUS {
                     ui.menu_button(name, |ui| {
                         for &(id, text) in items {
-                            if ui.button(text).clicked() {
+                            let label = if cfg!(target_os = "macos") {
+                                std::borrow::Cow::Owned(text.replace("Ctrl+", "Cmd+"))
+                            } else {
+                                std::borrow::Cow::Borrowed(text)
+                            };
+                            if ui.button(label.as_ref()).clicked() {
                                 command = Some(id);
                                 ui.close_menu()
                             }
@@ -503,9 +610,9 @@ impl App {
             });
         });
         if self.sidebar && !self.tabs.is_empty() {
-            egui::SidePanel::left("files")
+            let panel = egui::SidePanel::left("files")
                 .resizable(true)
-                .default_width(176.)
+                .default_width(self.store.prefs.global.num("sidebar_width", 176, 340) as f32)
                 .width_range(112.0..=340.0)
                 .frame(egui::Frame::new().fill(PAPER).inner_margin(9))
                 .show(ctx, |ui| {
@@ -529,24 +636,37 @@ impl App {
                         }
                     });
                 });
+            self.store
+                .prefs
+                .global
+                .set("sidebar_width", panel.response.rect.width().round());
         }
         if let Some(t) = self.tabs.get_mut(self.index) {
             if t.panel != Panel::None {
-                egui::TopBottomPanel::bottom("analysis")
+                let panel = egui::TopBottomPanel::bottom("analysis")
                     .resizable(true)
                     .min_height(128.)
                     .max_height((ctx.screen_rect().height() - 220.).max(135.))
-                    .default_height(305.)
+                    .default_height(self.store.prefs.global.num("height", 305, 8192) as f32)
                     .show(ctx, |ui| {
+                        if self.store.prefs.global.flag("dark", false) {
+                            ui.visuals_mut().clone_from(&egui::Visuals::dark());
+                            ui.painter()
+                                .rect_filled(ui.max_rect(), 0., ui.visuals().panel_fill);
+                        }
                         if let Err(e) = t.panel(ui, &mut pick, &mut self.focus) {
                             error = Some(e)
                         }
                     });
+                self.store
+                    .prefs
+                    .global
+                    .set("height", panel.response.rect.height().round());
             }
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(Color::WHITE).inner_margin(6))
                 .show(ctx, |ui| {
-                    if let Err(e) = t.canvas(ui) {
+                    if let Err(e) = t.canvases(ui) {
                         error = Some(e)
                     }
                 });
@@ -605,7 +725,7 @@ impl eframe::App for App {
             let t = &mut self.tabs[0];
             match self.ticks {
                 2 => {
-                    assert!(!t.paint.pixels.is_empty());
+                    assert!(t.paint.image.is_some());
                     assert_eq!(t.doc.lab.fields.len(), 7);
                     t.v.mode = 4;
                 }
