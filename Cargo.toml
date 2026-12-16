@@ -1,6 +1,6 @@
 [package]
 name = "bitraster"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
@@ -19,3 +19,13 @@ path = "src/main.rs"
 [profile.release]
 strip = true
 panic = "abort"
+
+[dependencies]
+egui-file-dialog = "0.10.0"
+
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "wgpu"] }
+wgpu = { version = "24", default-features = false, features = ["dx12"] }

@@ -111,3 +111,28 @@ fn empty_tail_and_stride() {
     assert_eq!(&g.values[..4], &[1, 1, 0, 0]);
     assert_eq!(g.value(4, 0), None);
 }
+
+#[test]
+fn batched_stride_matches_reference_bits_across_chunks() {
+    let bytes: Vec<u8> = (0..300_000).map(|i| ((i * 113) ^ (i >> 5)) as u8).collect();
+    let mut source = Binary::new(Cursor::new(&bytes)).unwrap();
+    for step in [2, 3, 9, 133, 513, 262_144, 270_001] {
+        let mut s = spec(bytes.len() as u64 * 8 - 29, 2101, 2100);
+        s.base = 11;
+        s.top = 3;
+        s.column = 2;
+        s.rows = 4;
+        s.stride = step;
+        let got = Grid::load(&mut source, s, BitFormat::default()).unwrap();
+        for i in 0..s.rows * s.cols {
+            let expected = s
+                .position(i % s.cols, i / s.cols)
+                .map(|k| {
+                    let j = (s.base + k) as usize;
+                    (bytes[j / 8] >> (7 - j % 8)) & 1
+                })
+                .unwrap_or(2);
+            assert_eq!(got.values[i], expected, "step {step}, cell {i}");
+        }
+    }
+}

@@ -97,14 +97,29 @@ impl Grid {
             return Ok(Self { spec, values });
         }
         if spec.stride != 1 {
+            // Batch strided samples into bounded byte windows instead of seeking for every bit.
             for row in 0..spec.rows {
-                for column in 0..spec.cols {
-                    let bit = match spec.position(column, row) {
-                        Some(relative) => source.read_bit(spec.base + relative, format)?,
-                        None => 2,
+                let mut col = 0;
+                while col < spec.cols {
+                    let Some(first) = spec.position(col, row) else {
+                        break;
                     };
-                    values.push(bit);
+                    let step = spec.stride;
+                    let n = (spec.cols - col)
+                        .min(spec.width - spec.column - col)
+                        .min(1 + (262143 / step) as usize)
+                        .min(1 + ((spec.bit_len - 1 - first) / step) as usize);
+                    let chunk = source.read_bits(
+                        spec.base + first,
+                        1 + ((n - 1) as u64 * step) as usize,
+                        format,
+                    )?;
+                    for j in 0..n {
+                        values.push(bitraster::lab::value(&chunk, (j as u64 * step) as usize));
+                    }
+                    col += n;
                 }
+                values.resize((row + 1) * spec.cols, 2);
             }
         } else if spec.column == 0 && spec.cols == spec.width {
             let count = (spec.bit_len.saturating_sub(spec.top)).min(cells as u64) as usize;
