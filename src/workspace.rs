@@ -565,8 +565,14 @@ impl App {
         Ok(())
     }
     fn close(&mut self) {
+        self.close_at(self.index)
+    }
+    fn close_at(&mut self, index: usize) {
         let _ = self.save_prefs();
-        self.tabs.remove(self.index);
+        self.tabs.remove(index);
+        if index < self.index {
+            self.index -= 1;
+        }
         self.index = self.index.min(self.tabs.len().saturating_sub(1));
         self.ask = None;
         self.status = "文件已关闭".into()

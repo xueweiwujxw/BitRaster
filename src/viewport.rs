@@ -6,6 +6,7 @@ struct Paint {
     uv: TextureOrigin,
     wheel: Wheel,
     selecting: Option<(u64, bool)>,
+    command: Option<u8>,
     texture: Option<egui::TextureHandle>,
     image: Option<Arc<egui::ColorImage>>,
     lines: Vec<String>,
@@ -822,11 +823,7 @@ impl Tab {
                         mods.alt,
                     )
                 });
-                self.sel = Some(Selection {
-                    first,
-                    last: bit,
-                    rect,
-                });
+                self.sel = Some(self.cell_range(first, bit, rect));
                 if self.caret != bit {
                     self.caret = bit;
                     self.fmt_offset();
@@ -840,6 +837,25 @@ impl Tab {
         }
         if !down {
             self.paint.selecting = None;
+        }
+        if interactive && (response.secondary_clicked() || response.context_menu_opened()) {
+            let mut result = Ok(());
+            context_actions(&response, |ui| {
+                if response.secondary_clicked() {
+                    let gutter = pointer
+                        .filter(|p| p.x < data.left() && data.y_range().contains(p.y))
+                        .map(|p| spec.row_start(((p.y - data.top()) / dy) as usize))
+                        .filter(|&at| at < self.bits());
+                    let Some(bit) = hover.or(gutter) else {
+                        ui.close_menu();
+                        return;
+                    };
+                    self.select_target(bit, gutter.is_some());
+                    ui.ctx().request_repaint();
+                }
+                result = self.data_actions(ui);
+            });
+            result?;
         }
         if self.paint.hover != hover {
             self.paint.hover = hover;
@@ -893,13 +909,22 @@ impl Tab {
                 data.min + vec2(units(a), y as f32 * dy),
                 vec2((units(right) - units(a)).max(2.), dy.max(2.)),
             );
-            p.rect_filled(rect, 0., Color::from_rgba_unmultiplied(253, 148, 36, 60));
-            p.rect_stroke(
-                rect,
-                0.,
-                Stroke::new(1., Color::from_rgb(236, 120, 20)),
-                egui::StrokeKind::Outside,
-            );
+            let highlight = |rect: Rect| {
+                p.rect_filled(rect, 0., Color::from_rgba_unmultiplied(253, 148, 36, 60));
+                p.rect_stroke(
+                    rect,
+                    0.,
+                    Stroke::new(1., Color::from_rgb(236, 120, 20)),
+                    egui::StrokeKind::Outside,
+                );
+            };
+            highlight(rect);
+            if ascii {
+                highlight(Rect::from_min_size(
+                    pos2(ascii_start + (a / 8) as f32 * cw, rect.top()),
+                    vec2((right / 8 - a / 8) as f32 * cw, rect.height()),
+                ));
+            }
         }
         Ok(())
     }

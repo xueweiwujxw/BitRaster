@@ -356,3 +356,235 @@ fn field_cache_follows_scroll_in_both_directions() {
         }
     }
 }
+
+// Drive the same widgets that ship in the app. Find popup actions by their
+// painted labels so the tests tolerate platform-specific glyph widths.
+fn menu_frame(ctx: &Context, app: &mut App, events: Vec<egui::Event>) -> egui::FullOutput {
+    ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1440., 944.))),
+            events,
+            ..Default::default()
+        },
+        |ctx| app.draw(ctx).unwrap(),
+    )
+}
+fn label_point(out: &egui::FullOutput, label: &str) -> Pos2 {
+    out.shapes
+        .iter()
+        .rev()
+        .find_map(|s| {
+            if let egui::Shape::Text(t) = &s.shape {
+                if t.galley.text() == label {
+                    return Some(t.pos + t.galley.size() * 0.5);
+                }
+            }
+            None
+        })
+        .unwrap_or_else(|| panic!("missing {label}"))
+}
+fn click(ctx: &Context, app: &mut App, pos: Pos2, button: egui::PointerButton) -> egui::FullOutput {
+    let press = |pressed| egui::Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Default::default(),
+    };
+    menu_frame(ctx, app, vec![egui::Event::PointerMoved(pos), press(true)]);
+    menu_frame(ctx, app, vec![press(false)])
+}
+fn menu_choose(ctx: &Context, app: &mut App, pos: Pos2, title: &str) -> egui::FullOutput {
+    for _ in 0..3 {
+        menu_frame(ctx, app, vec![]);
+    }
+    click(ctx, app, pos, egui::PointerButton::Secondary);
+    menu_frame(ctx, app, vec![]);
+    let popup = menu_frame(ctx, app, vec![]);
+    let point = label_point(&popup, title);
+    let out = click(ctx, app, point, egui::PointerButton::Primary);
+    assert!(!ctx.is_context_menu_open());
+    out
+}
+
+#[test]
+fn context_bitmap_preserves_rectangle_and_uses_clicked_row() {
+    let (ctx, mut app) = wide_example();
+    let p = pos2(530., 240.);
+    menu_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(p)]);
+    let t = &mut app.tabs[0];
+    let at = t.paint.hover.unwrap();
+    let rect = Selection {
+        first: at - 1,
+        last: at + 1024 + 6,
+        rect: true,
+    };
+    t.sel = Some(rect);
+    let expected = t.row_at(at);
+    assert_ne!(expected, t.top);
+    menu_choose(&ctx, &mut app, p, "用此行作差分基准");
+    let t = &app.tabs[0];
+    assert_eq!(t.caret, at);
+    assert_eq!(t.sel, Some(rect));
+    assert_eq!(t.doc.lab.base, expected);
+    assert_eq!(t.doc.lab.mode, 3);
+    menu_choose(&ctx, &mut app, p + vec2(52., 0.), "添加书签");
+    let t = &app.tabs[0];
+    assert_eq!(t.caret, at + 13);
+    assert_eq!(t.region().width, 1);
+    assert_eq!(t.doc.lab.marks.last().unwrap().0, at + 13);
+    assert_eq!(
+        t.form.editing_mark.as_ref().unwrap().0,
+        t.doc.lab.marks.len() - 1
+    );
+}
+
+#[test]
+fn context_hex_copies_bytes_and_keeps_partial_rows_bounded() {
+    let (ctx, mut app) = example();
+    let t = &mut app.tabs[0];
+    t.switch_view(4);
+    t.panel = Panel::None;
+    t.v.width = 128;
+    let out = menu_choose(&ctx, &mut app, pos2(447., 186.), "复制 HEX");
+    let t = &mut app.tabs[0];
+    assert_eq!(t.region().width, 8);
+    let expected = as_hex(&t.selection_text().unwrap()).unwrap();
+    assert!(out
+        .platform_output
+        .commands
+        .iter()
+        .any(|c| matches!(c,egui::OutputCommand::CopyText(s) if *s==expected)));
+    assert_eq!(t.cell_range(16, 0, false).bounds(), 0..24);
+    assert_eq!(t.cell_range(0, 16, false).bounds(), 0..24);
+    t.v.width = 19;
+    assert_eq!(t.cell_range(16, 16, false).bounds(), 16..19);
+    assert_eq!(t.cell_end(t.bits() - 2), t.bits() - 1);
+    assert_eq!(
+        as_hex("1010101000000001\r\n1111000000001111").unwrap(),
+        "AA 01\r\nF0 0F"
+    );
+    assert!(as_hex("10101010\r\n1").is_err());
+}
+
+#[test]
+fn context_gutter_selects_sampled_bits_and_clips_the_last_row() {
+    let (ctx, mut app) = wide_example();
+    app.tabs[0].v.stride = 3;
+    menu_choose(&ctx, &mut app, pos2(273., 209.), "提取选区…");
+    let t = &mut app.tabs[0];
+    assert_eq!(t.form.step, 3);
+    assert_eq!(t.form.width, 1024);
+    assert_eq!(t.form.count, 1);
+    assert_eq!(t.form.start % t.pitch(), 0);
+    let tail = t.row_at(t.bits() - 1);
+    t.select_row(tail);
+    let r = t.region();
+    assert_eq!(r.width, (t.bits() - tail).div_ceil(3));
+    r.dimensions(t.bits()).unwrap();
+}
+
+#[test]
+fn context_file_compare_keeps_active_tab_and_close_protects_edits() {
+    let (ctx, mut app) = example();
+    app.open(&sample().with_file_name("sample-errors.bin"))
+        .unwrap();
+    let p = pos2(99., 174.);
+    menu_choose(&ctx, &mut app, p, "与当前文件并排对照");
+    assert_eq!(app.index, 1);
+    assert_eq!(
+        app.tabs[1].peer.as_ref().unwrap().doc.path,
+        app.tabs[0].doc.path
+    );
+    app.tabs[0].edit(0, 8, None).unwrap();
+    menu_choose(&ctx, &mut app, p, "关闭文件");
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.index, 0);
+    assert!(app.ask == Some(Ask::Close));
+}
+
+#[test]
+fn context_field_and_mark_edit_the_clicked_record() {
+    let (ctx, mut app) = example();
+    for _ in 0..3 {
+        menu_frame(&ctx, &mut app, vec![]);
+    }
+    let labels = menu_frame(&ctx, &mut app, vec![]);
+    let t = &app.tabs[0];
+    let index = (t.doc.lab.active + 1) % 3;
+    let field = &t.doc.lab.fields[index];
+    let p = label_point(&labels, &field.name);
+    let definition = field.line();
+    menu_choose(&ctx, &mut app, p, "编辑字段…");
+    let t = &mut app.tabs[0];
+    assert_eq!(t.doc.lab.active, index);
+    assert_eq!(t.form.field, definition);
+    t.panel = Panel::Marks;
+    t.doc.lab.marks = vec![(123, "first".into()), (456, "second".into())];
+    for _ in 0..3 {
+        menu_frame(&ctx, &mut app, vec![]);
+    }
+    let p = label_point(&menu_frame(&ctx, &mut app, vec![]), "second");
+    menu_choose(&ctx, &mut app, p, "编辑备注…");
+    assert_eq!(app.tabs[0].form.editing_mark, Some((1, "second".into())));
+}
+
+#[test]
+fn context_text_selection_and_paste_keep_input_focus() {
+    let (ctx, mut app) = wide_example();
+    let p = pos2(283., 120.);
+    menu_choose(&ctx, &mut app, p, "全选");
+    let out = menu_choose(&ctx, &mut app, p, "粘贴");
+    assert!(out.viewport_output.values().any(|v| v
+        .commands
+        .iter()
+        .any(|c| matches!(c, egui::ViewportCommand::RequestPaste))));
+    menu_frame(&ctx, &mut app, vec![egui::Event::Paste("A.7".into())]);
+    assert_eq!(app.tabs[0].offset, "A.7");
+}
+
+#[test]
+fn context_analysis_copies_the_clicked_row_without_applying_it() {
+    let (ctx, mut app) = example();
+    let t = &mut app.tabs[0];
+    t.panel = Panel::Results;
+    t.form.action = 1;
+    t.report = Arc::new(Output::Audit(
+        signal::Audit {
+            rows: vec![signal::Event {
+                pos: 133,
+                span: 273,
+                data: "A0B1".into(),
+                reason: "candidate".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+        1,
+    ));
+    for _ in 0..3 {
+        menu_frame(&ctx, &mut app, vec![]);
+    }
+    let p = label_point(&menu_frame(&ctx, &mut app, vec![]), "candidate");
+    let out = menu_choose(&ctx, &mut app, p, "复制此行");
+    assert!(out
+        .platform_output
+        .commands
+        .iter()
+        .any(|c| matches!(c,egui::OutputCommand::CopyText(s) if s=="133\t273\tA0B1\tcandidate")));
+    assert_eq!(app.tabs[0].v.width, 128);
+    menu_choose(&ctx, &mut app, p, "应用候选帧长");
+    assert_eq!(app.tabs[0].origin, 133);
+    assert_eq!(app.tabs[0].v.width, 273);
+}
+
+#[test]
+fn context_closing_an_inactive_file_retains_the_current_document() {
+    let (ctx, mut app) = example();
+    app.open(&sample().with_file_name("sample-errors.bin"))
+        .unwrap();
+    app.open(&sample().with_file_name("prbs15.bin")).unwrap();
+    let path = app.tabs[app.index].doc.path.clone();
+    menu_choose(&ctx, &mut app, pos2(99., 174.), "关闭文件");
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.tabs[app.index].doc.path, path);
+}

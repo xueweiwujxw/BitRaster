@@ -385,10 +385,12 @@ impl App {
                 });
             });
     }
-    fn files(&mut self, ctx: &Context, cmd: &mut Option<u8>) {
+    fn files(&mut self, ctx: &Context, cmd: &mut Option<u8>) -> Res<()> {
         if self.tabs.is_empty() || !self.sidebar {
-            return;
+            return Ok(());
         }
+        let mut compare = None;
+        let mut close = None;
         let max = (ctx.screen_rect().width() - 592.).clamp(150., 360.);
         let panel = egui::SidePanel::left("files")
             .resizable(true)
@@ -475,6 +477,20 @@ impl App {
                                 FontId::proportional(12.5),
                                 MUTED,
                             );
+                            match file_actions(&res, t, selected) {
+                                Some(FileAction::Activate) => self.index = i,
+                                Some(FileAction::Compare) => compare = Some(t.doc.path.clone()),
+                                Some(FileAction::Command(8))
+                                    if !selected && !t.doc.history.dirty() && t.job.is_none() =>
+                                {
+                                    close = Some(i)
+                                }
+                                Some(FileAction::Command(id)) => {
+                                    self.index = i;
+                                    *cmd = Some(id);
+                                }
+                                None => {}
+                            }
                             if res
                                 .on_hover_text(t.doc.path.to_string_lossy())
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -535,6 +551,14 @@ impl App {
             .prefs
             .global
             .set("sidebar_width", panel.response.rect.width().round());
+        if let Some(i) = close {
+            self.close_at(i);
+        }
+        if let Some(path) = compare {
+            self.pick = Some(Pick::Compare);
+            self.selected(path)?;
+        }
+        Ok(())
     }
     fn welcome(&self, ui: &mut Ui, cmd: &mut Option<u8>, path: &mut Option<PathBuf>) {
         let w = ui.available_width();
