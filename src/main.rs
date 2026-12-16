@@ -216,6 +216,7 @@ fn main() -> eframe::Result<()> {
         }),
     )
 }
+include!("context.rs");
 include!("chrome.rs");
 include!("workspace.rs");
 include!("analysis.rs");

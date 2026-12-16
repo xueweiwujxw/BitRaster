@@ -5,7 +5,7 @@
 
 **离线位流查看与帧分析工具**　·　Rust + egui　·　Windows / macOS / Linux
 
-[下载 v0.3.1](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.1)　·　[全部 71 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
+[下载 v0.3.2](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.2)　·　[全部 80 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
 
 把一帧排成一行，观察同步字、计数器和载荷，点击字段曲线跳回原始数据。普通文件首次打开显示 HEX + 文本。下图是「帮助 → 打开遥测示例」载入的 128 位帧。
 
@@ -17,15 +17,15 @@ BitRaster is a native Rust desktop viewer for recorded bitstreams. Search across
 
 点击下面的系统或版本号直接下载对应的安装程序。安装包内含示例，无需另装浏览器、Python 或 Rust。
 
-| 系统 | v0.3.1 安装包 | 如何安装 |
+| 系统 | v0.3.2 安装包 | 如何安装 |
 | --- | --- | --- |
-| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/BitRaster-0.3.1-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/BitRaster-0.3.1-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
-| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/BitRaster-0.3.1-macos-arm64.pkg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/BitRaster-0.3.1-macos-x86_64.pkg) | 双击 PKG 安装，从「应用程序」启动 |
-| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster_0.3.1-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster_0.3.1-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster_0.3.1-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster_0.3.1-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
-| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
-| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/bitraster-0.3.1-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/BitRaster-0.3.2-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/BitRaster-0.3.2-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
+| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/BitRaster-0.3.2-macos-arm64.pkg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/BitRaster-0.3.2-macos-x86_64.pkg) | 双击 PKG 安装，从「应用程序」启动 |
+| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster_0.3.2-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster_0.3.2-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster_0.3.2-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster_0.3.2-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
+| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster-0.3.2-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster-0.3.2-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster-0.3.2-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster-0.3.2-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/bitraster-0.3.2-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
 
-[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.1/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
+[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.2/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
 
 Windows 安装程序未签名。macOS 应用采用临时签名，安装包没有 Developer ID 签名，未经公证。系统策略可能阻止安装。Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置。
 
@@ -37,9 +37,9 @@ Windows 安装程序未签名。macOS 应用采用临时签名，安装包没有
 | [PRBS 误码率](docs/screenshots/analysis-4.webp) | [列统计](docs/screenshots/stats.webp) |
 | [![PRBS 结果](docs/screenshots/analysis-4.webp)](docs/screenshots/analysis-4.webp) | [![信息熵曲线](docs/screenshots/stats.webp)](docs/screenshots/stats.webp) |
 
-**[打开完整图册](docs/gallery.md)**　·　[工作区与数据视图](docs/gallery.md#工作区与数据视图)　·　[位图与偏移](docs/gallery.md#位图与偏移)　·　[查找与分析](docs/gallery.md#查找与分析)　·　[字段与数据处理](docs/gallery.md#字段与数据处理)　·　[顶部菜单](docs/gallery.md#顶部菜单)　·　[文件、配置与帮助](docs/gallery.md#文件配置与帮助)
+**[打开完整图册](docs/gallery.md)**　·　[右键菜单](docs/gallery.md#右键菜单)　·　[工作区与数据视图](docs/gallery.md#工作区与数据视图)　·　[位图与偏移](docs/gallery.md#位图与偏移)　·　[查找与分析](docs/gallery.md#查找与分析)　·　[字段与数据处理](docs/gallery.md#字段与数据处理)　·　[顶部菜单](docs/gallery.md#顶部菜单)　·　[文件、配置与帮助](docs/gallery.md#文件配置与帮助)
 
-图册采自 0.3.0。0.3.1 沿用同一布局，优化滚动、缩放和拖选。位图平移时只解码并上传新露出的区域。按住 Ctrl（macOS 用 Command）滚轮缩放时，尽量保持指针下的数据位置不变。Shift + 滚轮横向移动，Alt + 拖动框选多行。
+位图平移时只解码并上传新露出的区域。按住 Ctrl（macOS 用 Command）滚轮缩放时，尽量保持指针下的数据位置不变。Shift + 滚轮横向移动，Alt + 拖动框选多行。
 
 ## 快速上手 / First capture
 
@@ -47,6 +47,21 @@ Windows 安装程序未签名。macOS 应用采用临时签名，安装包没有
 2. 拖入普通文件，按 Ctrl+1 切换到比特位图。直接输入每行位数，选择 1 至 24 px/bit 的缩放档位。双击某一位设为行首。Ctrl+G 可选择十六进制字节.位、十进制字节.位或十进制位。macOS 用 Command 替代 Ctrl。
 3. Ctrl+F 查找，F4 从选区定义字段，F2 编辑，Ctrl+Z 撤销，Ctrl+Shift+S 另存数据。原始文件不会被覆盖。F6 开关分析区，F1 打开[可搜索的指南](assets/guide.txt)。
 4. 「设置 → 偏好设置」可以控制启动恢复、最近记录和按文件记忆。Windows 使用 `%LOCALAPPDATA%\BitRaster\settings.v1`。macOS 和 Linux 使用 `$XDG_CONFIG_HOME/bitraster/settings.v1`，默认在 `~/.config/bitraster/`。首次运行会从旧版 view.json 导入显示模式、行宽、位序、反相与最接近的缩放档位。工程文件引用原始数据，请一同保留。
+
+## 右键菜单
+
+右键点选区内会保留选区，点外面则选中指针下的一位或一个字节。点击位置决定复制的偏移和书签位置。按 Esc 收起菜单。[查看 9 张操作截图](docs/gallery.md#右键菜单)
+
+| 右键位置 | 常用操作 |
+| --- | --- |
+| 位图、二进制、HEX、文本 | 复制位串、HEX 或偏移，设为行首，用选区查找、测量、提取、定义字段或编辑 |
+| 左侧偏移栏 | 选中整行，复制行偏移，将点击的行设为差分基准 |
+| 已打开的文件 | 并排对照、复制完整路径、另存数据、保存工程、跟踪追加、关闭 |
+| 分析结果 | 跳到匹配处或首个差错位，复制整行，添加书签，导出 CSV。帧长候选可直接应用 |
+| 字段和书签 | 复制首行读数、查看曲线、编辑字段，跳到书签、修改备注 |
+| 文本输入框 | 剪切、复制、粘贴、全选 |
+
+复制 HEX 要求每行包含完整字节。使用 Alt 框选时，每一行单独输出。HEX 与文本并排显示时，两侧同步高亮，向前或向后拖选都会包含末尾字节。
 
 ## 保存与恢复
 
@@ -83,7 +98,7 @@ Run `cargo test --release --locked --bin bitraster measure_viewport -- --ignored
 
 ## 版本规则 / Versioning
 
-修复问题、优化性能和调整交互细节只递增补丁号，例如 0.3.0 → 0.3.1。新增功能时再递增中间的次版本号。可直接安装对应平台的新版本，无需逐个安装历史补丁。
+修复问题、优化性能和调整交互细节只递增补丁号，例如 0.3.1 → 0.3.2。新增功能时再递增中间的次版本号。可直接安装对应平台的新版本，无需逐个安装历史补丁。
 
 ## License
 

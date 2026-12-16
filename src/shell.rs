@@ -245,12 +245,7 @@ impl App {
                     13 => t.copy(ctx)?,
                     14 => self.focus = Some("offset"),
                     15 => t.set_origin(t.caret),
-                    16 => {
-                        t.doc.lab.base = t.top;
-                        t.doc.lab.mode = 3;
-                        t.v.mode = 0;
-                        t.generation += 1
-                    }
+                    16 => t.set_baseline(t.top),
                     19 => t.toggle_panel(),
                     30..=40 => {
                         t.panel = Panel::Results;
@@ -383,7 +378,8 @@ impl App {
                 .default_size([730., 515.])
                 .max_height((ctx.screen_rect().height() - 100.).max(200.))
                 .show(ctx, |ui| {
-                    ui.add(
+                    text_input(
+                        ui,
                         egui::TextEdit::singleline(&mut self.filter)
                             .hint_text("搜索快捷键、配置、误码率…")
                             .desired_width(f32::INFINITY),
@@ -575,7 +571,7 @@ impl App {
                     }
                 });
             });
-        self.files(ctx, &mut command);
+        self.files(ctx, &mut command)?;
         if let Some(t) = self.tabs.get_mut(self.index) {
             egui::TopBottomPanel::top("view-controls")
                 .frame(
@@ -685,6 +681,9 @@ impl App {
                 .show(ctx, |ui| {
                     if let Err(e) = t.canvases(ui) {
                         error = Some(e)
+                    }
+                    if let Some(id) = t.paint.command.take() {
+                        command = Some(id);
                     }
                 });
         } else {

@@ -196,10 +196,10 @@ impl Tab {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 7.;
             ui.label(RichText::new("偏移").color(MUTED));
-            let test = ui.add(
+            let test = text_input(
+                ui,
                 egui::TextEdit::singleline(&mut self.offset)
                     .font(egui::TextStyle::Monospace)
-                    .id_salt("address")
                     .desired_width(if wide { 86. } else { 68. })
                     .margin(egui::Margin::symmetric(8, 6)),
             );
@@ -299,7 +299,10 @@ impl Tab {
             }
             if let Some(index) = &self.doc.frames {
                 ui.label(format!("帧号 / {}", index.frame_count().saturating_sub(1)));
-                ui.add(egui::TextEdit::singleline(&mut self.frame).desired_width(55.));
+                text_input(
+                    ui,
+                    egui::TextEdit::singleline(&mut self.frame).desired_width(55.),
+                );
                 if ui.button("转到帧").clicked() {
                     result = self
                         .frame
@@ -329,6 +332,10 @@ impl Tab {
         result
     }
     fn copy(&mut self, ctx: &Context) -> Res<()> {
+        ctx.copy_text(self.selection_text()?);
+        Ok(())
+    }
+    fn selection_text(&mut self) -> Res<String> {
         let s = self.sel.unwrap_or(Selection {
             first: self.caret,
             last: self.caret,
@@ -336,7 +343,7 @@ impl Tab {
         });
         let bits = self.bits();
         let sc = self.scope();
-        let text = grid::selection_text(
+        grid::selection_text(
             &mut self.doc.raw,
             0,
             bits,
@@ -345,9 +352,7 @@ impl Tab {
             sc.pitch,
             self.origin % sc.pitch,
             self.v.stride,
-        )?;
-        ctx.copy_text(text);
-        Ok(())
+        )
     }
     fn panel(
         &mut self,
@@ -408,7 +413,8 @@ impl Tab {
                         if f.action != 5 {
                             combo(ui, "encoding", &mut f.kind, &["HEX", "位串", "UTF-8"], 82.);
                         }
-                        let w = ui.add(
+                        let w = text_input(
+                            ui,
                             egui::TextEdit::singleline(&mut f.word)
                                 .desired_width(148.)
                                 .hint_text("同步字，? 通配"),
@@ -532,7 +538,8 @@ impl Tab {
                                 egui::Layout::top_down(egui::Align::Min),
                                 |ui| {
                                     ui.colored_label(secondary(ui), *label);
-                                    ui.add(
+                                    text_input(
+                                        ui,
                                         egui::TextEdit::singleline(&mut parts[i])
                                             .desired_width(w)
                                             .hint_text(if i == 8 {
@@ -652,11 +659,31 @@ impl Tab {
                                     active == i,
                                     Some(PAIRS[i % 6].1),
                                 );
-                                if res.clicked() {
+                                let mut view = res.clicked();
+                                let mut edit = res.double_clicked();
+                                context_actions(&res, |ui| {
+                                    if item(ui, "查看字段曲线", "", true) {
+                                        view = true;
+                                    }
+                                    if item(ui, "复制首行读数", "", val != "—") {
+                                        ui.ctx().copy_text(val.clone());
+                                    }
+                                    if item(ui, "复制字段定义", "", true) {
+                                        ui.ctx().copy_text(f.line());
+                                    }
+                                    ui.separator();
+                                    if item(ui, "编辑字段…", "", true) {
+                                        edit = true;
+                                    }
+                                    if item(ui, "移除字段", "", true) {
+                                        remove = Some(i);
+                                    }
+                                });
+                                if view || edit {
                                     self.doc.lab.active = i;
                                     self.doc.lab.mode = 4;
                                 }
-                                if res.double_clicked() {
+                                if edit {
                                     self.form.editing = true;
                                     self.form.field = f.line();
                                 }
@@ -704,6 +731,9 @@ impl Tab {
                 if let Some(i) = remove {
                     let s = &mut self.doc.lab;
                     s.fields.remove(i);
+                    if i < s.active {
+                        s.active -= 1;
+                    }
                     s.active = s.active.min(s.fields.len().saturating_sub(1));
                     self.generation += 1;
                 }
@@ -743,7 +773,8 @@ impl Tab {
                     if self.form.op == 2 {
                         number(ui, "删除位数", &mut self.form.remove, 1, n.max(1))
                     } else {
-                        ui.add(
+                        text_input(
+                            ui,
                             egui::TextEdit::singleline(&mut self.form.edit)
                                 .hint_text("十六进制整字节或 0b 位串")
                                 .font(egui::TextStyle::Monospace)
@@ -821,17 +852,32 @@ impl Tab {
             }
             Panel::Marks => {
                 ui.horizontal_wrapped(|ui| {
-                    ui.strong(format!("第 {cursor} 位"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.form.note)
+                    let target = self.form.editing_mark.as_ref().map(|(i, _)| *i);
+                    let at = target.map_or(cursor, |i| self.doc.lab.marks[i].0);
+                    ui.strong(format!("第 {at} 位"));
+                    let note = self
+                        .form
+                        .editing_mark
+                        .as_mut()
+                        .map_or(&mut self.form.note, |(_, text)| text);
+                    let input = text_input(
+                        ui,
+                        egui::TextEdit::singleline(note)
                             .hint_text("输入书签备注")
-                            .desired_width(320.),
+                            .desired_width(300.),
                     );
-                    if primary(ui, Mark::Tag, "添加书签", 112., 28.) {
-                        self.doc
-                            .lab
-                            .marks
-                            .push((cursor, std::mem::take(&mut self.form.note)));
+                    let submit =
+                        input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if let Some(i) = target {
+                        if primary(ui, Mark::Tag, "保存备注", 112., 28.) || submit {
+                            self.doc.lab.marks[i].1 = std::mem::take(note);
+                            self.form.editing_mark = None;
+                        }
+                        if ui.button("取消").clicked() {
+                            self.form.editing_mark = None;
+                        }
+                    } else if primary(ui, Mark::Tag, "添加书签", 112., 28.) || submit {
+                        self.doc.lab.marks.push((cursor, std::mem::take(note)));
                     }
                 });
                 let mut go = None;
@@ -864,15 +910,32 @@ impl Tab {
                                             || "—".into(),
                                             |b| (b / sc.pitch).to_string(),
                                         );
-                                        if data_row(
+                                        let res = data_row(
                                             ui,
                                             &[(&bit.to_string(), 0.), (&row, 0.2), (note, 0.4)],
                                             Some(i),
                                             *bit == cursor,
                                             None,
-                                        )
-                                        .clicked()
-                                        {
+                                        );
+                                        context_actions(&res, |ui| {
+                                            if item(ui, "跳到书签", "", true) {
+                                                go = Some(*bit);
+                                            }
+                                            if item(ui, "编辑备注…", "", true) {
+                                                self.form.editing_mark = Some((i, note.clone()));
+                                            }
+                                            if item(ui, "复制位偏移", "", true) {
+                                                ui.ctx().copy_text(bit.to_string());
+                                            }
+                                            if item(ui, "复制备注", "", !note.is_empty()) {
+                                                ui.ctx().copy_text(note.clone());
+                                            }
+                                            ui.separator();
+                                            if item(ui, "移除书签", "", true) {
+                                                remove = Some(i);
+                                            }
+                                        });
+                                        if res.clicked() {
                                             go = Some(*bit);
                                         }
                                     },
@@ -886,6 +949,13 @@ impl Tab {
                 );
                 if let Some(i) = remove {
                     self.doc.lab.marks.remove(i);
+                    if let Some((index, _)) = &mut self.form.editing_mark {
+                        if i == *index {
+                            self.form.editing_mark = None;
+                        } else if i < *index {
+                            *index -= 1;
+                        }
+                    }
                 }
                 if let Some(bit) = go {
                     self.jump(bit)?
@@ -921,7 +991,10 @@ impl Tab {
                                 }
                             });
                     });
-                    ui.add(egui::TextEdit::singleline(&mut self.doc.lab.chain).desired_width(360.));
+                    text_input(
+                        ui,
+                        egui::TextEdit::singleline(&mut self.doc.lab.chain).desired_width(360.),
+                    );
                     if action(ui, "预览") {
                         result = self.start(Work::Transform)
                     }
@@ -969,10 +1042,7 @@ impl Tab {
                     number(ui, "步进", &mut f.step, 1, sc.pitch);
                     number(ui, "行数（0 全部）", &mut f.count, 0, u64::MAX);
                     if ui.button("使用选区").clicked() {
-                        f.start = r.start;
-                        f.width = r.width;
-                        f.count = r.rows;
-                        f.step = r.step;
+                        self.use_region();
                     }
                     if action(ui, "提取到新文件") {
                         *pick = Some(Pick::Extract)
@@ -1009,6 +1079,7 @@ impl Tab {
     fn results(&mut self, ui: &mut Ui, pick: &mut Option<Pick>) -> Res<()> {
         let mut go = None;
         let mut width = None;
+        let mut mark = None;
         match self.report.as_ref() {
             Output::Report(r) => {
                 ui.horizontal(|ui| {
@@ -1049,7 +1120,7 @@ impl Tab {
                 egui::ScrollArea::vertical().show_rows(ui, 25., r.rows.len(), |ui, range| {
                     for i in range {
                         let v = &r.rows[i];
-                        if data_row(
+                        if result_row(
                             ui,
                             &[
                                 (&(i + 1).to_string(), 0.),
@@ -1061,12 +1132,17 @@ impl Tab {
                                     0.78,
                                 ),
                             ],
-                            Some(i),
+                            i,
                             v.pos == self.caret,
-                            None,
-                        )
-                        .clicked()
-                        {
+                            v.pos,
+                            if v.first.is_some() {
+                                "跳到首个差错位"
+                            } else {
+                                "跳到匹配位置"
+                            },
+                            &mut mark,
+                            Some(pick),
+                        ) {
                             go = Some(v.first.unwrap_or(v.pos));
                         }
                     }
@@ -1096,7 +1172,7 @@ impl Tab {
                 egui::ScrollArea::vertical().show_rows(ui, 25., r.rows.len(), |ui, range| {
                     for i in range {
                         let v = &r.rows[i];
-                        if data_row(
+                        if result_row(
                             ui,
                             &[
                                 (&v.pos.to_string(), 0.),
@@ -1104,12 +1180,17 @@ impl Tab {
                                 (&v.data, 0.25),
                                 (&v.reason, 0.55),
                             ],
-                            Some(i),
+                            i,
                             v.pos == self.caret,
-                            None,
-                        )
-                        .clicked()
-                        {
+                            v.pos,
+                            if *k == 1 {
+                                "应用候选帧长"
+                            } else {
+                                "跳到起始位"
+                            },
+                            &mut mark,
+                            Some(pick),
+                        ) {
                             go = Some(v.pos);
                             if *k == 1 {
                                 width = Some(v.span);
@@ -1204,19 +1285,20 @@ impl Tab {
                         for i in range {
                             let col = &period.stable[i];
                             let at = self.origin.saturating_add(col.index);
-                            if data_row(
+                            if result_row(
                                 ui,
                                 &[
                                     (&col.index.to_string(), 0.),
                                     (&col.value.to_string(), 0.35),
                                     (&at.to_string(), 0.65),
                                 ],
-                                Some(i),
-                                false,
+                                i,
+                                at == self.caret,
+                                at,
+                                "跳到稳定列",
+                                &mut mark,
                                 None,
-                            )
-                            .clicked()
-                            {
+                            ) {
                                 go = Some(at);
                             }
                         }
@@ -1228,7 +1310,15 @@ impl Tab {
                     if i == 0 {
                         ui.strong(line);
                     } else {
-                        data_row(ui, &[(line, 0.)], Some(i), false, None);
+                        let res = data_row(ui, &[(line, 0.)], Some(i), false, None);
+                        context_actions(&res, |ui| {
+                            if item(ui, "复制此行", "", true) {
+                                ui.ctx().copy_text(line.to_owned());
+                            }
+                            if item(ui, "复制全部结果", "", true) {
+                                ui.ctx().copy_text(s.clone());
+                            }
+                        });
                     }
                 }
             }
@@ -1251,6 +1341,12 @@ impl Tab {
                     ][self.form.action],
                 );
             }
+        }
+        if let Some(at) = mark {
+            self.doc
+                .lab
+                .marks
+                .push((at, ACTIONS[self.form.action].to_string()));
         }
         if let Some(p) = go {
             if let Some(w) = width {
