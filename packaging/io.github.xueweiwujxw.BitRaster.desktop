@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=BitRaster
+Comment=Inspect bitstreams and analyze frames
+Comment[zh_CN]=查看位流和分析帧结构
+Exec=bitraster %f
+Icon=bitraster
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=BitRaster

@@ -1,7 +1,4 @@
 /target/
-/BitRaster.app/
-/BitRaster/
-/BitRaster-*.tar.gz
-/BitRaster-*.zip
+/dist/
 __pycache__/
 .DS_Store
