@@ -12,6 +12,8 @@ enum Panel {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
+    Join,
+    Compare,
     Open,
     Save,
     Template,
@@ -29,6 +31,7 @@ enum Pick {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ask {
+    Batch,
     Close,
     Exit,
     Reset,
@@ -51,6 +54,8 @@ struct Tab {
     follow: bool,
     last_check: Instant,
     reference: Option<Binary<File>>,
+    peer: Option<Box<Tab>>,
+    palette: usize,
     generation: u64,
 }
 struct App {
@@ -171,7 +176,7 @@ impl Tab {
         let search = global.child("search");
         if let Some(word) = search.get("pattern") {
             form.word = word.to_owned();
-            form.hex = search.num("kind", 0, 2) == 0;
+            form.kind = search.num("kind", 0, 2) as usize;
             form.aligned = search.flag("aligned", false);
             form.tol = search.num("tolerance", 0, 65536);
             form.rows = search.num("rows", 32, i64::MAX as u64).max(3);
@@ -198,6 +203,8 @@ impl Tab {
             follow: false,
             last_check: Instant::now(),
             reference: None,
+            peer: None,
+            palette: global.num("colors", 0, 3) as usize,
             generation: 0,
         })
     }
@@ -496,7 +503,7 @@ impl App {
             if self.store.prefs.global.flag("params", true) {
                 let mut s = Values::default();
                 s.set("pattern", &t.form.word);
-                s.set("kind", usize::from(!t.form.hex));
+                s.set("kind", t.form.kind);
                 s.set("aligned", t.form.aligned);
                 s.set("tolerance", t.form.tol);
                 s.set("rows", t.form.rows);
@@ -544,6 +551,7 @@ impl App {
     fn browse(&mut self, kind: Pick) {
         let name = match kind {
             Pick::Save => "edited.bin",
+            Pick::Join => "joined.bin",
             Pick::Fields => "fields.brfields",
             Pick::Project => "analysis.brproj",
             Pick::Export => "report.csv",
@@ -574,8 +582,23 @@ impl App {
                 .global
                 .set("directory", dir.to_string_lossy())
         }
-        if kind == Pick::Open {
-            return self.open(&p);
+        match kind {
+            Pick::Open => return self.open(&p),
+            Pick::Compare => {
+                let peer = Tab::open(&p, &self.store)?;
+                let t = self
+                    .tabs
+                    .get_mut(self.index)
+                    .ok_or_else(|| err("请先打开文件"))?;
+                t.peer = Some(Box::new(peer));
+                self.status = "右侧为只读对照，滚动和缩放跟随左侧".into();
+                return Ok(());
+            }
+            Pick::Join => {
+                let paths = self.tabs.iter().map(|t| t.doc.path.clone()).collect();
+                return self.tabs[self.index].start(Work::Join(paths, p));
+            }
+            _ => {}
         }
         let t = self
             .tabs
@@ -628,11 +651,13 @@ impl App {
             }
             Pick::Bitmap => {
                 let paint = &t.paint;
-                if t.v.mode != 0 || paint.pixels.is_empty() {
-                    return Err(err("请先切换到比特位图"));
-                }
+                let image = paint
+                    .image
+                    .as_ref()
+                    .filter(|_| t.v.mode == 0)
+                    .ok_or_else(|| err("请先切换到比特位图"))?;
                 studio::create_output(&p, |w| {
-                    grid::write_bitmap(w, paint.visible, paint.rows, &paint.pixels)
+                    grid::write_bitmap(w, paint.visible, paint.rows, &image.pixels, |c| shade(*c))
                 })?;
             }
             Pick::Open => unreachable!(),
@@ -687,5 +712,87 @@ mod tests {
         }
         fs::remove_file(path).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod interaction_tests {
+    use super::*;
+    fn data(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("samples")
+            .join(name)
+    }
+    #[test]
+    fn render_every_zoom_and_synchronize_an_independent_view() {
+        let store =
+            Store::load(&env::temp_dir().join(format!("br-display-test-{}", std::process::id())));
+        let mut t = Tab::open(&data("sample-errors.bin"), &store).unwrap();
+        assert_eq!(t.v.mode, 4);
+        t.peer = Some(Box::new(
+            Tab::open(&data("sample-128bit.bin"), &store).unwrap(),
+        ));
+        let ctx = egui::Context::default();
+        fonts(&ctx);
+        let draw = |t: &mut Tab, width: f32| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 600.))),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    t.tools(ui, &mut None, &mut None).unwrap();
+                    t.canvases(ui).unwrap();
+                });
+            });
+        };
+        for zoom in 0..ZOOMS.len() {
+            t.v.mode = 0;
+            t.v.zoom = zoom;
+            t.jump(128).unwrap();
+            for width in [780., 1360.] {
+                draw(&mut t, width);
+                let peer = t.peer.as_ref().unwrap();
+                assert_eq!(peer.v, t.v);
+                assert_eq!(peer.top, t.top);
+                assert!(t.paint.visible > 0 && peer.paint.visible > 0);
+                assert_eq!(t.paint.visible, peer.paint.visible);
+                assert_eq!(t.paint.rows, peer.paint.rows);
+                let image = t.paint.image.as_ref().unwrap();
+                assert_ne!(
+                    image.pixels[0],
+                    peer.paint.image.as_ref().unwrap().pixels[0]
+                );
+                let mut bmp = Vec::new();
+                grid::write_bitmap(
+                    &mut bmp,
+                    t.paint.visible,
+                    t.paint.rows,
+                    &image.pixels,
+                    |c| shade(*c),
+                )
+                .unwrap();
+                assert_eq!(&bmp[..2], b"BM");
+                assert_eq!(bmp.len(), 54 + image.pixels.len() * 4);
+                assert_eq!(&bmp[54..58], &shade(image.pixels[0]).to_le_bytes());
+            }
+        }
+        for view in 1..=4 {
+            t.v.mode = view;
+            draw(&mut t, 1360.);
+            assert!(!t.paint.lines.is_empty());
+            let n = t.paint.loads;
+            draw(&mut t, 1360.);
+            assert_eq!(n, t.paint.loads);
+        }
+    }
+    #[test]
+    fn search_utf8_question_mark_as_literal() {
+        let form = Form {
+            kind: 2,
+            word: "a?测".into(),
+            ..Form::default()
+        };
+        assert_eq!(form.code().unwrap().known, 40);
     }
 }
