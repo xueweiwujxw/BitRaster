@@ -33,8 +33,18 @@ case $(wc -l < notarized.txt) in
     *) echo 'Inconsistent signing results across macOS architectures'; exit 1 ;;
 esac
 changes=""
-if [[ $version == 0.3.4 ]]; then
-    changes="位图选区使用蓝色半透明底和蓝白边线。极窄选区保留原色，单点增加定位十字，状态栏显示选区大小。
+if [[ $version == 0.4.0 ]]; then
+    changes="## 协议模板与自定义误码率
+
+- 从选区定义协议字段，支持变长帧、条件字段、计数器和自定义 CRC。可导入、导出 TOML 模板。
+- 用 TX 文件、循环码型或 PRBS 比较指定字段。可分别配置采样参数，选择每帧复位、仅有效字段连续或整帧连续。
+- 查看 BER、FER、分段、逐列、突发和锁定状态，点击错误位置跳回原始位图。
+
+打开「帮助 → 打开协议与误码示例」，点击「运行比较」。示例中应有 65 / 237,568 个错误位、5 / 256 个错误帧。自定义模式按阈值判断锁定状态，发生位滑移时需另行对齐。
+
+[协议与比较说明]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_SHA/docs/protocol.md) · [示例模板]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_SHA/samples/payload.toml)
+
+## 安装和验证
 
 "
 fi
