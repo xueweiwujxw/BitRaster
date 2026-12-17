@@ -1,4 +1,6 @@
 [Setup]
+SignTool=bitraster
+SignedUninstaller=yes
 AppId=io.github.xueweiwujxw.BitRaster
 AppName=BitRaster
 AppVersion={#Version}
@@ -28,7 +30,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\target\{#Target}\release\bitraster.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppBinary}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\samples\*"; DestDir: "{app}\samples"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\OFL.txt"; DestDir: "{app}"; Flags: ignoreversion

@@ -64,7 +64,7 @@ PLIST
             codesign --force --options runtime --timestamp --keychain "$kc" --sign "$identity" "$bundle"
             ;;
         adhoc)
-            echo "Ad hoc app signature only. This DMG is not notarized."
+            echo "Ad hoc signatures for app and DMG. This DMG is not notarized."
             codesign --force --sign - "$bundle"
             ;;
         *) echo 'Unknown MACOS_SIGNING mode'; exit 1 ;;
@@ -85,11 +85,15 @@ PLIST
         xcrun stapler validate "$out"
         spctl --assess --type open --context context:primary-signature "$out"
         if [[ -n ${GITHUB_OUTPUT:-} ]]; then echo "notarized=true" >> "$GITHUB_OUTPUT"; fi
+    else
+        codesign --force --sign - --identifier "$receipt.dmg" "$out"
     fi
 fi
 
 # Verify the shipped image on every target. Copy out of the mounted volume
 # and launch after ejecting to catch references back into the disk image.
+codesign --verify --strict --verbose=2 "$out"
+codesign --display --verbose=2 "$out"
 hdiutil verify "$out"
 mkdir -p "$mnt" "$work/Applications" "$work/profile/bitraster"
 hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$out"
@@ -101,7 +105,8 @@ ditto "$mnt/$app" "$installed"
 hdiutil detach "$mnt"
 exe="$installed/Contents/MacOS/BitRaster"
 lipo "$exe" -verify_arch "$arch"
-codesign --verify --strict "$installed"
+codesign --verify --strict --verbose=2 "$installed"
+codesign --display --verbose=2 "$installed"
 test "$(plutil -extract CFBundleShortVersionString raw -o - "$installed/Contents/Info.plist")" = "$version"
 touch "$work/profile/bitraster/keep"
 (cd /tmp && XDG_CONFIG_HOME="$work/profile" "$exe" --smoke-test)
