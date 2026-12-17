@@ -503,10 +503,30 @@ impl Tab {
                         number(ui, "行数", &mut f.rows, 3, u64::MAX);
                         number(ui, "同步列", &mut f.stable, 1, u64::MAX)
                     }
-                    ui.colored_label(secondary(ui), format!("起点 {} bit", sc.at));
+                    let advanced = matches!(f.action, 2..=4 | 11 | 12)
+                        && ui
+                            .button(if f.action == 11 {
+                                "协议模板…"
+                            } else {
+                                "自定义比较…"
+                            })
+                            .clicked();
+                    let start = if f.action >= 11 {
+                        f.protocol.as_ref().map_or(sc.at, |t| t.rx.at)
+                    } else {
+                        sc.at
+                    };
+                    ui.colored_label(secondary(ui), format!("起点 {} bit", start));
+                    if advanced {
+                        self.open_designer(self.form.action != 11, false);
+                    }
                     self.discard_stale_analysis();
                     if primary(ui, Mark::Play, "运行", 79., 28.) {
-                        result = self.start(Work::Analyze)
+                        if self.form.action >= 11 {
+                            result = self.run_protocol()
+                        } else {
+                            result = self.start(Work::Analyze)
+                        }
                     }
                     if ui
                         .add_enabled(
@@ -516,6 +536,8 @@ impl Tab {
                                     | Output::Audit(..)
                                     | Output::Quality(_)
                                     | Output::Profile(_)
+                                    | Output::Decoded(_)
+                                    | Output::Measured(_)
                             ),
                             egui::Button::new("导出 CSV"),
                         )
@@ -620,6 +642,9 @@ impl Tab {
                         .clicked()
                     {
                         remove = Some(active);
+                    }
+                    if ui.button("协议模板…").clicked() {
+                        self.open_designer(false, false);
                     }
                     if ui.button("导入模板").clicked() {
                         *pick = Some(Pick::Template)
@@ -1137,6 +1162,20 @@ impl Tab {
                         ui.label(reason);
                     });
             }
+            Output::Decoded(r) => {
+                if let Some(t) = &self.form.protocol {
+                    go = decoded_panel(ui, t, r, &mut self.report_row)
+                }
+            }
+            Output::Measured(r) => {
+                go = measured_panel(
+                    ui,
+                    r,
+                    self.caret,
+                    &mut self.report_page,
+                    &mut self.show_errors,
+                )
+            }
             Output::Report(r) => {
                 ui.horizontal_wrapped(|ui| {
                     ui.colored_label(
@@ -1427,6 +1466,8 @@ impl Tab {
                         "按当前行距统计各列的 1 比例、信息熵与翻转率。",
                         "在数据区拖动选中一段，按住 Alt 可框选多行。",
                         "指定候选范围、检测行数和最少稳定列数。",
+                        "打开协议模板，定义字段与校验规则。点击解码结果定位原始数据。",
+                        "自定义参考源、有效字段和序列推进规则。运行前请确认 RX 起点。",
                     ][self.form.action],
                 );
             }

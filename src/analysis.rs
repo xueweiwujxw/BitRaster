@@ -1,4 +1,4 @@
-const ACTIONS: [&str; 11] = [
+const ACTIONS: [&str; 13] = [
     "查找全部",
     "帧长候选",
     "同步码误码率",
@@ -10,9 +10,13 @@ const ACTIONS: [&str; 11] = [
     "全帧列统计",
     "测量选区",
     "精确帧长",
+    "协议解码",
+    "自定义误码率",
 ];
 #[derive(Clone)]
 struct Form {
+    protocol: Option<Arc<protocol::Template>>,
+    tx_path: PathBuf,
     action: usize,
     metric: usize,
     word: String,
@@ -44,6 +48,8 @@ struct Form {
 impl Default for Form {
     fn default() -> Self {
         Self {
+            protocol: None,
+            tx_path: PathBuf::new(),
             action: 0,
             metric: 0,
             word: "D3A57C96".into(),
@@ -80,6 +86,7 @@ impl Form {
     fn same_analysis(&self, b: &Self) -> bool {
         self.action == b.action
             && match self.action {
+                11 | 12 => self.protocol == b.protocol && self.tx_path == b.tx_path,
                 0 => {
                     self.kind == b.kind
                         && self.word == b.word
@@ -123,6 +130,8 @@ enum Work {
     Export(Pick, PathBuf),
 }
 enum Output {
+    Decoded(protocol::Decode),
+    Measured(ber::Report),
     Empty,
     Analyzing,
     Failed(String),
@@ -455,6 +464,25 @@ fn run_work(
             ),
             8 => Output::Profile(lab::profile(&mut b, scope, stop)?),
             9 => Output::Info(lab::measure(&mut b, fmt, reg, stop)?),
+            11 | 12 => {
+                let t = f
+                    .protocol
+                    .as_ref()
+                    .ok_or_else(|| err("请先配置协议模板。"))?;
+                if f.action == 11 {
+                    Output::Decoded(t.decode(&mut b, stop, None)?)
+                } else {
+                    let mut tx = if t.ber.source == ber::Source::Reference {
+                        if !f.tx_path.is_file() {
+                            return Err(err("请选择有效的 TX 文件。"));
+                        }
+                        Some(Binary::new(File::open(&f.tx_path)?)?)
+                    } else {
+                        None
+                    };
+                    Output::Measured(t.compare(&mut b, tx.as_mut(), stop)?)
+                }
+            }
             _ => Output::Period(
                 b.detect_period_cancellable(
                     at,
@@ -472,6 +500,14 @@ fn run_work(
             studio::create_output(&p, |w| {
                 match kind {
                     Pick::Export => match report {
+                        Output::Decoded(_) => {
+                            f.protocol.as_ref().ok_or_else(|| err("缺少模板"))?.decode(
+                                &mut b,
+                                stop,
+                                Some(w),
+                            )?;
+                        }
+                        Output::Measured(r) => r.csv(w, stop)?,
                         Output::Report(r) => r.csv_cancel(w, stop)?,
                         Output::Audit(r, _) => r.csv(w, stop)?,
                         Output::Quality(q) => q.csv(w, stop)?,

@@ -819,3 +819,177 @@ fn dragging_a_bitmap_selection_never_reloads_or_uploads_texels() {
         assert!(app.tabs[0].sel.is_some_and(|s| s.rect && s.first != s.last));
     }
 }
+
+fn protocol_app() -> (Context, App) {
+    let (ctx, mut app) = example();
+    app.open(&sample().with_file_name("payload.bin")).unwrap();
+    let t = &mut app.tabs[app.index];
+    t.v.width = 1024;
+    t.v.zoom = 0;
+    t.v.mode = 0;
+    t.v.stride = 1;
+    t.panel = Panel::None;
+    for _ in 0..3 {
+        menu_frame(&ctx, &mut app, vec![]);
+    }
+    (ctx, app)
+}
+fn hit_label(ctx: &Context, app: &mut App, title: &str) {
+    for _ in 0..3 {
+        menu_frame(ctx, app, vec![]);
+    }
+    let output = menu_frame(ctx, app, vec![]);
+    let at = label_point(&output, title);
+    click(ctx, app, at, egui::PointerButton::Primary);
+}
+#[test]
+fn protocol_gui_run_locate_and_toggle_cached_overlay() {
+    let (ctx, mut app) = protocol_app();
+    app.command(80, &ctx).unwrap();
+    app.pick = Some(Pick::OpenLayout);
+    app.selected(sample().with_file_name("payload.toml"))
+        .unwrap();
+    hit_label(&ctx, &mut app, "误码率");
+    assert!(app.tabs[app.index].designer.as_ref().unwrap().ber);
+    hit_label(&ctx, &mut app, "运行比较");
+    let t = &mut app.tabs[app.index];
+    assert!(t.designer.is_none());
+    finish_analysis(&ctx, t);
+    assert!(matches!(t.report.as_ref(),Output::Measured(r) if r.all.errors==65));
+    hit_label(&ctx, &mut app, "错误位置");
+    let t = &mut app.tabs[app.index];
+    assert_eq!(t.report_page, 4);
+    let spec = t.paint.key.unwrap().0;
+    let loads = t.paint.loads;
+    let marked = t.paint.image.as_ref().unwrap().pixels[2 * spec.cols + 84];
+    assert!([Color::from_rgb(189, 0, 49), Color::from_rgb(255, 107, 114)].contains(&marked));
+    menu_frame(&ctx, &mut app, vec![]);
+    assert_eq!(app.tabs[app.index].paint.loads, loads);
+    hit_label(&ctx, &mut app, "位图标记");
+    menu_frame(&ctx, &mut app, vec![]);
+    let t = &app.tabs[app.index];
+    assert_ne!(
+        marked,
+        t.paint.image.as_ref().unwrap().pixels[2 * spec.cols + 84]
+    );
+    hit_label(&ctx, &mut app, "下一错误");
+    assert_eq!(app.tabs[app.index].caret, 2132);
+    hit_label(&ctx, &mut app, "上一错误");
+    assert_eq!(app.tabs[app.index].caret, 221 * 1024 + 864);
+    for title in ["分段", "逐列", "突发", "锁定状态"] {
+        hit_label(&ctx, &mut app, title);
+    }
+    app.command(80, &ctx).unwrap();
+    hit_label(&ctx, &mut app, "协议解码");
+    finish_analysis(&ctx, &mut app.tabs[app.index]);
+    hit_label(&ctx, &mut app, "首个异常");
+    let t = &app.tabs[app.index];
+    assert_eq!((t.caret, t.report_row), (2048, 2));
+}
+#[test]
+fn protocol_gui_long_selection_and_invalid_draft_are_transactional() {
+    let (ctx, mut app) = protocol_app();
+    let i = app.index;
+    app.tabs[i].sel = Some(Selection {
+        first: 1024 + 64,
+        last: 1024 + 991,
+        rect: false,
+    });
+    app.command(82, &ctx).unwrap();
+    let d = app.tabs[i].designer.as_mut().unwrap();
+    let r = &d.doc.fields[d.index];
+    assert_eq!((r.start, r.width, r.typ.as_str()), (64, 928, "HEX"));
+    d.doc.ber.source = ber::Source::Prbs;
+    d.doc.ber.seed = "0".into();
+    d.ber = true;
+    hit_label(&ctx, &mut app, "运行比较");
+    assert!(app.tabs[i]
+        .designer
+        .as_ref()
+        .unwrap()
+        .error
+        .contains("种子"));
+    assert!(app.tabs[i].form.protocol.is_none());
+    app.pick = Some(Pick::OpenLayout);
+    assert!(app
+        .selected(sample().with_file_name("telemetry.brfields"))
+        .is_err());
+    assert_eq!(
+        app.tabs[i].designer.as_ref().unwrap().doc.fields[0].width,
+        928
+    );
+    hit_label(&ctx, &mut app, "取消");
+    assert!(app.tabs[i].designer.is_none());
+    assert!(app.tabs[i].form.protocol.is_none());
+    assert_eq!(app.tabs[i].region().width, 928);
+}
+#[test]
+fn protocol_gui_restores_only_with_consent_and_clears_paths() {
+    let (ctx, mut app) = protocol_app();
+    let i = app.index;
+    app.command(81, &ctx).unwrap();
+    let d = app.tabs[i].designer.as_mut().unwrap();
+    d.doc = protocol::Template::parse(include_str!("../samples/payload.toml")).unwrap();
+    d.doc.ber.source = ber::Source::Reference;
+    d.tx_path = sample().with_file_name("telemetry.bin");
+    d.doc.ber.tx.invert = true;
+    hit_label(&ctx, &mut app, "应用");
+    let t = &mut app.tabs[i];
+    assert!(t.form.protocol.is_some() && t.job.is_none());
+    t.show_errors = false;
+    let path = env::temp_dir().join(format!(
+        "bitraster-protocol-prefs-{}.conf",
+        std::process::id()
+    ));
+    let mut store = Store::load(&path);
+    t.remember(&mut store);
+    store.flush().unwrap();
+    let mut copy = Store::load(&path);
+    let reopened = Tab::open(&t.doc.path, &copy).unwrap();
+    assert_eq!(reopened.form.protocol, t.form.protocol);
+    assert_eq!(reopened.form.tx_path, t.form.tx_path);
+    assert!(!reopened.show_errors);
+    copy.prefs.global.set("params", false);
+    copy.prefs.privacy();
+    let m = copy
+        .prefs
+        .lookup(&t.doc.path.to_string_lossy(), &t.doc.revision)
+        .unwrap();
+    for key in ["protocol", "compare_tx", "mark_errors"] {
+        assert!(m.get(key).is_none());
+    }
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn protocol_gui_example_from_help_fits_small_screen() {
+    let (ctx, mut app) = example();
+    app.command(83, &ctx).unwrap();
+    let d = app.tabs[app.index].designer.as_ref().unwrap();
+    assert_eq!(d.doc.fields[2].width, 928);
+    for &(width, height) in &[(840., 622.), (780., 500.), (1440., 944.)] {
+        for _ in 0..4 {
+            frame(
+                &ctx,
+                &mut app,
+                vec2(width, height),
+                vec![],
+                Default::default(),
+            );
+        }
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, height))),
+                ..Default::default()
+            },
+            |ctx| app.draw(ctx).unwrap(),
+        );
+        for title in ["运行比较", "误码率", "协议模板", "导入 TOML"] {
+            let at = label_point(&out, title);
+            assert!(
+                at.x >= 0. && at.x < width && at.y >= 0. && at.y < height,
+                "{title} at {at:?}"
+            );
+        }
+    }
+}

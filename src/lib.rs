@@ -1,8 +1,10 @@
 //! Bitstream access and measurement. All public bit ranges are half-open.
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
+pub mod ber;
 pub mod lab;
 pub mod prefs;
+pub mod protocol;
 pub mod signal;
 pub mod studio;
 pub mod transform;

@@ -5,39 +5,49 @@
 
 **离线位流查看与帧分析工具**　·　Rust + egui　·　Windows / macOS / Linux
 
-[下载 v0.3.4](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.4)　·　[全部 97 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
+[下载 v0.4.0](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.4.0)　·　[全部 113 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
 
 把一帧排成一行，观察同步字、计数器和载荷，点击字段曲线跳回原始数据。普通文件首次打开显示 HEX + 文本。下图是「帮助 → 打开遥测示例」载入的 128 位帧。
 
 [![遥测示例，七个字段与温度曲线](assets/desktop.png)](docs/gallery.md)
 
-BitRaster is a native Rust desktop viewer for recorded bitstreams. Search across byte boundaries, visualize frame structure, decode fields and measure error rates against known data. The Chinese interface is shared across platforms. All analysis runs locally.
+BitRaster is a native Rust desktop viewer for recorded bitstreams. Search across byte boundaries, visualize frame structure, decode fields and measure error rates against known data. The Chinese interface is shared across platforms. All analysis runs locally. Version 0.4.0 adds reusable TOML layouts, field-level BER measurements and navigation from an error to its original bit.
 
 ## 安装 / Install
 
 点击下面的系统或版本号直接下载对应的安装程序。安装包内含示例，无需另装浏览器、Python 或 Rust。
 
-| 系统 | v0.3.4 安装包 | 如何安装 |
+| 系统 | v0.4.0 安装包 | 如何安装 |
 | --- | --- | --- |
-| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-0.3.4-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-0.3.4-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
-| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-0.3.4-macos-arm64.dmg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-0.3.4-macos-x86_64.dmg) | 打开 DMG，把 BitRaster 拖入 Applications，推出镜像后从「应用程序」启动 |
-| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster_0.3.4-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster_0.3.4-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster_0.3.4-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster_0.3.4-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
-| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
-| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/BitRaster-0.4.0-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/BitRaster-0.4.0-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
+| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/BitRaster-0.4.0-macos-arm64.dmg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/BitRaster-0.4.0-macos-x86_64.dmg) | 打开 DMG，把 BitRaster 拖入 Applications，推出镜像后从「应用程序」启动 |
+| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster_0.4.0-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster_0.4.0-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster_0.4.0-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster_0.4.0-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
+| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster-0.4.0-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster-0.4.0-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster-0.4.0-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster-0.4.0-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/bitraster-0.4.0-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
 
-[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
+[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
 
-Windows 主程序、安装程序和卸载程序使用临时自签名证书。macOS 应用和 DMG 使用临时签名，未经 Apple 公证。系统可能提示未知发布者或阻止启动。所有安装包都提供 [GitHub Actions 来源签名](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-provenance.jsonl)，可按[验证说明](docs/signing.md)核对来源和内容。
+Windows 主程序、安装程序和卸载程序使用临时自签名证书。macOS 应用和 DMG 使用临时签名，未经 Apple 公证。系统可能提示未知发布者或阻止启动。所有安装包都提供 [GitHub Actions 来源签名](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.4.0/BitRaster-provenance.jsonl)，可按[验证说明](docs/signing.md)核对来源和内容。
 
 Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置。
 
-## 0.3.4 选区和分析结果
+## 0.4.0 协议模板与自定义误码率
+
+从「帮助 → 打开协议与误码示例」开始，点击「运行比较」即可验证 928 位载荷。通过「字段 → 协议模板」定义帧和字段，在「分析 → 自定义误码率」选择参考源及比较范围。自定义模式支持独立的 RX 和 TX 采样、掩码及三种序列推进方式。点击错误位置即可跳回原始位图。
+
+[配置和统计规则](docs/protocol.md)　·　[可复用模板](samples/payload.toml)　·　[16 张操作截图](docs/gallery.md#协议模板与自定义误码率)
+
+| 选择比较范围与推进规则 | 定位连续错误位 |
+| --- | --- |
+| [![PRBS 参数](docs/screenshots/proto-edit-ber.webp)](docs/screenshots/proto-edit-ber.webp) | [![位图定位](docs/screenshots/proto-zoom.webp)](docs/screenshots/proto-zoom.webp) |
+
+## 选区和分析结果
 
 [查看新版位图选区](docs/gallery.md#新版位图选区)　·　[查看误码率分析](docs/gallery.md#85-同步码误码率)
 
 - 位图选区使用半透明蓝底和蓝白边线。单点用十字定位，中心保留原始颜色。框选时状态栏显示选区大小。二进制按实际字形计算点击和框选位置，跳过字节间空格。
 - 查找与分析区会显示运行、取消和失败状态。更改分析条件后需要重新运行。PRBS 未锁定、对齐有多个解或参考数据不足时，结果区会说明原因。
-- 分段误码率曲线按 RX 位偏移定位。只对完整帧统计错帧，末尾不满一帧的位仍计入 BER。参考文件提前结束时会列出未比较的 RX 位数。
+- 原有参考文件分析的分段误码率曲线按 RX 位偏移定位。只对完整帧统计错帧，末尾不满一帧的位仍计入 BER。参考文件提前结束时会列出未比较的 RX 位数。
 
 ## 界面预览 / Screenshots
 
@@ -96,6 +106,7 @@ Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置
 | sample-errors.bin | HEX 查找 D3A57C96，允许 1 位错误 | 255 处，最常见间距 128 位 |
 | sample-errors.bin | 用 sample-128bit.bin 作参考，不搜索偏移 | 34 / 32,768 位 |
 | sample-errors.bin | 只检查帧首同步码 D3A57C96 | 33 / 8,192 位 |
+| payload.bin + payload.toml | PRBS15 仅载荷连续 | 65 / 237,568 位，5 / 256 帧 |
 | prbs15.bin | PRBS 自动识别 | 99 / 65,536 位，13 / 512 帧 |
 
 Only synchronized, known bits support a meaningful BER. A sync-word measurement covers just those positions. Check for insertions, deletions and phase shifts before comparing entire files. A candidate frame length or PRBS fit needs independent validation.

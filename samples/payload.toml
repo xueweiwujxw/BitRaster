@@ -1,0 +1,46 @@
+version = 1
+name = "载荷验证 · 1024 bit"
+frame_bits = 1024
+sync_hex = "D3A57C96"
+
+[[fields]]
+name = "同步字"
+start = 0
+width = 32
+typ = "HEX"
+
+[[fields]]
+name = "帧序号"
+start = 32
+width = 32
+check = "counter"
+expected = "1"
+
+[[fields]]
+name = "载荷"
+start = 64
+width = 928
+typ = "HEX"
+ber = true
+
+[[fields]]
+name = "CRC32"
+start = 992
+width = 32
+typ = "HEX"
+check = "crc"
+polynomial = "0x04C11DB7"
+initial = "0xFFFFFFFF"
+xor_out = "0xFFFFFFFF"
+reflect_in = true
+reflect_out = true
+
+[ber]
+source = "prbs"
+clock = "selected"
+degree = 15
+polynomial = "0x4001"
+seed = "0x7FFF"
+window = 928
+lose_percent = 5.0
+regain_percent = 1.0

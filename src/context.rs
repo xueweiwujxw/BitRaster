@@ -218,6 +218,17 @@ impl Tab {
         }
         if item_hint(
             ui,
+            "从选区定义协议字段…",
+            "",
+            self.v.stride == 1
+                && r.step == 1
+                && r.start.saturating_sub(self.origin) % self.pitch() + r.width <= self.pitch(),
+            "需要同一行内连续位，支持长载荷",
+        ) {
+            self.paint.command = Some(82);
+        }
+        if item_hint(
+            ui,
             "提取选区…",
             "",
             complete && r.width <= self.pitch(),

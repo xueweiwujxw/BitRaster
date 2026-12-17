@@ -452,6 +452,31 @@ impl Tab {
                 }));
             }
         }
+        // Mark just the visible part of each cached strip. This keeps the cost of a
+        // stationary viewport independent of the number of stored error coordinates.
+        if self.show_errors {
+            if let Output::Measured(report) = self.report.as_ref() {
+                let errors = &report.errors;
+                for y in 0..spec.rows {
+                    let Some(first) = spec.position(0, y) else {
+                        break;
+                    };
+                    let end = first.saturating_add((spec.cols as u64).saturating_mul(spec.stride));
+                    let start = errors.partition_point(|&at| at < first);
+                    for &at in errors[start..].iter().take_while(|&&at| at < end) {
+                        let delta = at - first;
+                        if delta % spec.stride == 0 {
+                            let index = y * spec.cols + (delta / spec.stride) as usize;
+                            pixels[index] = if g.values[index] == 0 {
+                                Color::from_rgb(189, 0, 49)
+                            } else {
+                                Color::from_rgb(255, 107, 114)
+                            };
+                        }
+                    }
+                }
+            }
+        }
         Ok(egui::ColorImage {
             size: [spec.cols, spec.rows],
             pixels,
@@ -494,7 +519,15 @@ impl Tab {
     fn load_view(&mut self, ctx: &Context, spec: GridSpec, mode: View) -> Res<()> {
         let fmt = self.scope().fmt;
         let layer = self.doc.lab.mode;
-        let key = (spec, fmt, self.v.mode, layer, self.generation, self.v.unit);
+        let marked = self.show_errors && matches!(self.report.as_ref(), Output::Measured(_));
+        let key = (
+            spec,
+            fmt,
+            self.v.mode,
+            layer * 2 + usize::from(marked),
+            self.generation,
+            self.v.unit,
+        );
         if self.paint.key == Some(key) {
             return Ok(());
         }

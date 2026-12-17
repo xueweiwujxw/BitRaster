@@ -185,6 +185,9 @@ impl Preferences {
             self.global.del("search");
             for m in &mut self.docs {
                 m.del("recipe");
+                m.del("protocol");
+                m.del("compare_tx");
+                m.del("mark_errors");
                 m.del("chain");
             }
         }
