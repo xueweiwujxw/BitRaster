@@ -12,6 +12,9 @@ enum Panel {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
+    OpenLayout,
+    SaveLayout,
+    CompareTx,
     Join,
     Compare,
     Open,
@@ -37,6 +40,10 @@ enum Ask {
     Reset,
 }
 struct Tab {
+    designer: Option<Designer>,
+    report_page: usize,
+    report_row: usize,
+    show_errors: bool,
     doc: Document,
     v: Display,
     origin: u64,
@@ -187,7 +194,23 @@ impl Tab {
         if v.mode != 0 {
             v.stride = 1;
         }
+        if global.flag("params", true) {
+            if let Some(m) = previous {
+                form.protocol = m
+                    .get("protocol")
+                    .and_then(|s| protocol::Template::parse(s).ok())
+                    .map(Arc::new);
+                if let Some(p) = m.get("compare_tx") {
+                    form.tx_path = p.into()
+                }
+            }
+        }
         Ok(Self {
+            designer: None,
+            report_page: 0,
+            report_row: 0,
+            show_errors: !global.flag("params", true)
+                || previous.is_none_or(|m| m.flag("mark_errors", true)),
             doc,
             v,
             origin,
@@ -333,6 +356,15 @@ impl Tab {
         m.set("layer", self.doc.lab.mode);
         if store.prefs.global.flag("params", true) {
             m.set("recipe", &self.doc.lab.chain);
+            if let Some(t) = &self.form.protocol {
+                if let Ok(s) = t.encode() {
+                    m.set("protocol", s);
+                    m.set("mark_errors", self.show_errors);
+                    if t.ber.source == ber::Source::Reference {
+                        m.set("compare_tx", self.form.tx_path.to_string_lossy());
+                    }
+                }
+            }
         }
         m.set("base", self.doc.lab.base);
         m.set("active", self.doc.lab.active);
@@ -582,6 +614,7 @@ impl App {
     }
     fn browse(&mut self, kind: Pick) {
         let name = match kind {
+            Pick::SaveLayout => "protocol.toml",
             Pick::Save => "edited.bin",
             Pick::Join => "joined.bin",
             Pick::Fields => "fields.brfields",
@@ -637,6 +670,26 @@ impl App {
             .get_mut(self.index)
             .ok_or_else(|| err("请先打开文件"))?;
         match kind {
+            Pick::OpenLayout | Pick::SaveLayout | Pick::CompareTx => {
+                let d = t.designer.as_mut().ok_or_else(|| err("请先打开协议模板"))?;
+                d.error.clear();
+                let res = (|| -> Res<()> {
+                    match kind {
+                        Pick::OpenLayout => {
+                            d.doc = protocol::Template::parse(&textfile(&p)?)?;
+                            d.index = 0;
+                            d.tx_path.clear();
+                        }
+                        Pick::SaveLayout => new_file(&p, &d.doc.encode()?)?,
+                        _ => d.tx_path = p.clone(),
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = res {
+                    d.error = e.to_string();
+                    return Err(e);
+                }
+            }
             Pick::Template => {
                 t.doc.lab.fields = lab::Settings::fields_from(&textfile(&p)?, t.pitch())?;
                 t.doc.lab.active = 0;

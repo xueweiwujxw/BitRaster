@@ -6,9 +6,10 @@ mod grid;
 mod view;
 
 use bitraster::{
+    ber,
     lab::{self, Field, Project, Scope},
     prefs::{Display, Store, Values, ZOOMS},
-    signal,
+    protocol, signal,
     studio::{self, Code, History, Region, Revision},
     transform, Binary, BitOrder,
 };
@@ -229,6 +230,7 @@ include!("workspace.rs");
 include!("analysis.rs");
 include!("viewport.rs");
 include!("interface.rs");
+include!("designer.rs");
 include!("shell.rs");
 
 #[cfg(test)]

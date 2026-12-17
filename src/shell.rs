@@ -44,6 +44,7 @@ const MENUS: &[(&str, &[(u8, &str)])] = &[
             (32, "同步码误码率"),
             (33, "参考文件对齐与误码率"),
             (34, "PRBS 锁定与误码率"),
+            (81, "自定义误码率…"),
             (35, "检测位滑移与重同步"),
             (36, "推测字段布局"),
             (37, "检查当前计数器"),
@@ -56,6 +57,7 @@ const MENUS: &[(&str, &[(u8, &str)])] = &[
         "字段",
         &[
             (41, "字段与曲线"),
+            (80, "协议模板…"),
             (42, "从选区定义字段   F4"),
             (43, "导入字段模板…"),
             (44, "保存字段模板…"),
@@ -92,7 +94,14 @@ const MENUS: &[(&str, &[(u8, &str)])] = &[
             (56, "恢复初始设置…"),
         ],
     ),
-    ("帮助", &[(60, "使用指南   F1"), (2, "打开遥测示例")]),
+    (
+        "帮助",
+        &[
+            (60, "使用指南   F1"),
+            (2, "打开遥测示例"),
+            (83, "打开协议与误码示例"),
+        ],
+    ),
 ];
 fn key(ctx: &Context) -> Option<u8> {
     use egui::Key::*;
@@ -176,6 +185,24 @@ impl App {
         }
         match id {
             2 => return self.open(&sample()),
+            83 => {
+                let doc = protocol::Template::parse(&textfile(
+                    &sample().with_file_name("payload.toml"),
+                )?)?;
+                self.open(&sample().with_file_name("payload.bin"))?;
+                let t = &mut self.tabs[self.index];
+                if t.doc.history.dirty() || t.job.is_some() {
+                    return Err(err("请先保存示例修改或等待当前任务结束。"));
+                }
+                t.switch_view(0);
+                t.v.zoom = 0;
+                t.open_designer(true, false);
+                if let Some(d) = &mut t.designer {
+                    d.doc = doc;
+                    d.tx_path.clear();
+                }
+                self.status = "点击运行比较，预期 65 个错误位，5 个错误帧".into();
+            }
             3 => {
                 let v = self
                     .store
@@ -216,6 +243,7 @@ impl App {
                     .get_mut(self.index)
                     .ok_or_else(|| err("请先打开文件"))?;
                 match id {
+                    80..=82 => t.open_designer(id == 81, id == 82),
                     5 => {
                         t.panel = Panel::Extract;
                         t.form.start = t.caret;
@@ -485,7 +513,13 @@ impl App {
                 self.save_prefs()?
             }
         }
-        if self.ask.is_none() && self.picker.state() != DialogState::Open {
+        if self.ask.is_none()
+            && !self
+                .tabs
+                .get(self.index)
+                .is_some_and(|t| t.designer.is_some())
+            && self.picker.state() != DialogState::Open
+        {
             for p in ctx
                 .input(|i| i.raw.dropped_files.clone())
                 .into_iter()
@@ -699,6 +733,11 @@ impl App {
         } else {
             egui::CentralPanel::default().show(ctx, |ui| self.welcome(ui, &mut command, &mut path));
         }
+        if self.picker.state() != DialogState::Open && self.ask.is_none() {
+            if let Some(t) = self.tabs.get_mut(self.index) {
+                t.draw_designer(ctx, &mut pick);
+            }
+        }
         if let Some(id) = command {
             self.command(id, ctx)?;
         }
@@ -763,6 +802,29 @@ impl eframe::App for App {
                         self.status,
                         "unexpected viewport reload"
                     );
+                    self.open(&sample().with_file_name("payload.bin")).unwrap();
+                    let preview = &mut self.tabs[self.index];
+                    preview.v.mode = 0;
+                    preview.form.protocol = Some(Arc::new(
+                        protocol::Template::parse(
+                            &textfile(&sample().with_file_name("payload.toml")).unwrap(),
+                        )
+                        .unwrap(),
+                    ));
+                    preview.open_designer(true, false);
+                }
+                7 => {
+                    let preview = &mut self.tabs[self.index];
+                    preview.designer = None;
+                    preview.form.action = 12;
+                    preview.run_protocol().unwrap();
+                }
+                8.. if self.tabs[self.index].job.is_none() => {
+                    let preview = &self.tabs[self.index];
+                    assert!(
+                        matches!(preview.report.as_ref(),Output::Measured(r) if r.all.n==237568 && r.all.errors==65 && r.fer.errors==5)
+                    );
+                    assert!(preview.paint.texture.is_some());
                     println!("BitRaster UI smoke passed");
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
