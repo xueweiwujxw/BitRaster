@@ -74,11 +74,22 @@ jobs:
           key: desktop-3-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo +stable build --locked --release
       - run: cargo +stable test --locked --release --tests
-      - name: Build, install, launch and remove the app
+      - name: Build DMG and test the copied app after ejecting
+        id: package
+        env:
+          MACOS_SIGNING: ${{ github.event_name == 'push' && vars.MACOS_SIGNING || 'adhoc' }}
+          MACOS_CERTIFICATE_P12: ${{ github.event_name == 'push' && vars.MACOS_SIGNING == 'developer-id' && secrets.MACOS_CERTIFICATE_P12 || '' }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ github.event_name == 'push' && vars.MACOS_SIGNING == 'developer-id' && secrets.MACOS_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY_P8: ${{ github.event_name == 'push' && vars.MACOS_SIGNING == 'developer-id' && secrets.APPLE_API_KEY_P8 || '' }}
+          APPLE_API_KEY_ID: ${{ github.event_name == 'push' && vars.MACOS_SIGNING == 'developer-id' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER_ID: ${{ github.event_name == 'push' && vars.MACOS_SIGNING == 'developer-id' && secrets.APPLE_API_ISSUER_ID || '' }}
         run: bash scripts/macos.sh
+      - name: Verify notarized DMG
+        if: steps.package.outputs.notarized == 'true'
+        run: xcrun stapler validate dist/*.dmg
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/*.pkg
+          path: dist/*.dmg
           archive: false
           if-no-files-found: error
 
@@ -92,9 +103,9 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, package: windows-x64-setup.exe }
-          - { os: macos-latest, package: macos-arm64.pkg }
-          - { os: macos-26-intel, package: macos-x86_64.pkg }
-          - { os: xcode-27, package: macos-arm64.pkg }
+          - { os: macos-latest, package: macos-arm64.dmg }
+          - { os: macos-26-intel, package: macos-x86_64.dmg }
+          - { os: xcode-27, package: macos-arm64.dmg }
     steps:
       - uses: actions/checkout@v6
         with:
