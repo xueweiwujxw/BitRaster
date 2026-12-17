@@ -5,7 +5,7 @@
 
 **离线位流查看与帧分析工具**　·　Rust + egui　·　Windows / macOS / Linux
 
-[下载 v0.3.3](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.3)　·　[全部 91 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
+[下载 v0.3.4](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.4)　·　[全部 97 张截图](docs/gallery.md)　·　[快速上手](#快速上手--first-capture)　·　[使用指南](assets/guide.txt)　·　[示例数据](samples)
 
 把一帧排成一行，观察同步字、计数器和载荷，点击字段曲线跳回原始数据。普通文件首次打开显示 HEX + 文本。下图是「帮助 → 打开遥测示例」载入的 128 位帧。
 
@@ -17,27 +17,33 @@ BitRaster is a native Rust desktop viewer for recorded bitstreams. Search across
 
 点击下面的系统或版本号直接下载对应的安装程序。安装包内含示例，无需另装浏览器、Python 或 Rust。
 
-| 系统 | v0.3.3 安装包 | 如何安装 |
+| 系统 | v0.3.4 安装包 | 如何安装 |
 | --- | --- | --- |
-| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/BitRaster-0.3.3-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/BitRaster-0.3.3-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
-| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/BitRaster-0.3.3-macos-arm64.dmg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/BitRaster-0.3.3-macos-x86_64.dmg) | 打开 DMG，把 BitRaster 拖入 Applications，推出镜像后从「应用程序」启动 |
-| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster_0.3.3-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster_0.3.3-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster_0.3.3-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster_0.3.3-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
-| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster-0.3.3-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster-0.3.3-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
-| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster-0.3.3-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster-0.3.3-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/bitraster-0.3.3-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Windows | [Windows x64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-0.3.4-windows-x64-setup.exe) · [Windows ARM64](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-0.3.4-windows-arm64-setup.exe) | 双击 EXE 安装，从开始菜单启动 |
+| macOS 15 及以上 | [Apple 芯片](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-0.3.4-macos-arm64.dmg) · [Intel](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-0.3.4-macos-x86_64.dmg) | 打开 DMG，把 BitRaster 拖入 Applications，推出镜像后从「应用程序」启动 |
+| Ubuntu x86-64 | [22.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster_0.3.4-1_ubuntu-22.04_amd64.deb) · [24.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster_0.3.4-1_ubuntu-24.04_amd64.deb) · [26.04](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster_0.3.4-1_ubuntu-26.04_amd64.deb) · [26.10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster_0.3.4-1_ubuntu-26.10_amd64.deb) | 在下载目录运行 `sudo apt install ./文件名.deb` |
+| Fedora x86-64 | [44](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.fedora-44.x86_64.rpm) · [45](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.fedora-45.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
+| Rocky Linux x86-64 | [8](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.rocky-8.x86_64.rpm) · [9](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.rocky-9.x86_64.rpm) · [10](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/bitraster-0.3.4-1.rocky-10.x86_64.rpm) | `sudo dnf install ./文件名.rpm` |
 
-[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.3/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
+[SHA256SUMS](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/SHA256SUMS)　·　[所有版本](https://github.com/xueweiwujxw/BitRaster/releases)
 
-Windows 安装程序未签名。macOS 应用采用临时签名，DMG 没有 Developer ID 签名，未经公证。[签名与公证配置](docs/signing.md)。系统策略可能阻止安装。Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置。
+Windows 主程序、安装程序和卸载程序使用临时自签名证书。macOS 应用和 DMG 使用临时签名，未经 Apple 公证。系统可能提示未知发布者或阻止启动。所有安装包都提供 [GitHub Actions 来源签名](https://github.com/xueweiwujxw/BitRaster/releases/download/v0.3.4/BitRaster-provenance.jsonl)，可按[验证说明](docs/signing.md)核对来源和内容。
 
-## 0.3.3 选区和分析结果
+Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置。
 
-[查看 11 张实测截图](docs/gallery.md#选区与误码率反馈)
+## 0.3.4 选区和分析结果
 
-- 位图用外轮廓和标尺标记选区，保留所选位的原色。二进制按实际字形计算点击和框选位置，跳过字节间空格。
+[查看新版位图选区](docs/gallery.md#新版位图选区)　·　[查看误码率分析](docs/gallery.md#85-同步码误码率)
+
+- 位图选区使用半透明蓝底和蓝白边线。单点用十字定位，中心保留原始颜色。框选时状态栏显示选区大小。二进制按实际字形计算点击和框选位置，跳过字节间空格。
 - 查找与分析区会显示运行、取消和失败状态。更改分析条件后需要重新运行。PRBS 未锁定、对齐有多个解或参考数据不足时，结果区会说明原因。
 - 分段误码率曲线按 RX 位偏移定位。只对完整帧统计错帧，末尾不满一帧的位仍计入 BER。参考文件提前结束时会列出未比较的 RX 位数。
 
 ## 界面预览 / Screenshots
+
+| [1 px/bit 框选](docs/screenshots/selection-tint-1px.webp) | [单点定位](docs/screenshots/selection-point.webp) |
+| --- | --- |
+| [![低倍率框选](docs/screenshots/selection-tint-1px.webp)](docs/screenshots/selection-tint-1px.webp) | [![单点定位](docs/screenshots/selection-point.webp)](docs/screenshots/selection-point.webp) |
 
 | [HEX + 文本](docs/screenshots/hex.webp) | [并排对照](docs/screenshots/compare.webp) |
 | --- | --- |
@@ -106,7 +112,7 @@ Run `cargo test --release --locked --bin bitraster measure_viewport -- --ignored
 
 ## 版本规则 / Versioning
 
-修复问题、优化性能和调整交互细节只递增补丁号，例如 0.3.2 → 0.3.3。新增功能时再递增中间的次版本号。可直接安装对应平台的新版本，无需逐个安装历史补丁。
+修复问题、优化性能和调整交互细节只递增补丁号，例如 0.3.3 → 0.3.4。新增功能时再递增中间的次版本号。可直接安装对应平台的新版本，无需逐个安装历史补丁。
 
 ## License
 

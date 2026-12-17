@@ -607,8 +607,8 @@ fn selection_outline_never_overwrites_a_bit() {
             ));
         }
         assert_eq!(bands.0.len(), 3);
-        let mesh = bands.outline(origin);
-        assert!((16..=96).contains(&mesh.vertices.len()));
+        let mesh = bands.outline(origin, false);
+        assert!((16..=240).contains(&mesh.vertices.len()));
         for quad in mesh.vertices.chunks_exact(4) {
             let mut bounds = Rect::NOTHING;
             for v in quad {
@@ -764,4 +764,58 @@ fn reference_ber_rejects_invalid_ranges_and_has_exact_segment_offsets() {
     t.form.tx = 1;
     finish_analysis(&ctx, t);
     assert!(matches!(t.report.as_ref(), Output::Empty));
+}
+
+#[test]
+fn bitmap_selection_tint_retains_contrast_and_skips_hairlines() {
+    let origin = pos2(100., 30.);
+    for (w, h) in [(1., 1.), (1., 300.), (240., 2.), (2., 2.), (280., 144.)] {
+        let r = Rect::from_min_size(origin + vec2(13., 7.), vec2(w, h));
+        let bands = BitmapBands(vec![r]);
+        let border = bands.outline(origin, true);
+        for quad in border.vertices.chunks_exact(4) {
+            let mut bounds = Rect::NOTHING;
+            for v in quad {
+                bounds.extend_with(v.pos);
+            }
+            assert!(!r.intersect(bounds).is_positive());
+        }
+        for layer in 0..=4 {
+            let tint = bands.fill(layer);
+            if w.min(h) <= 2. {
+                assert!(tint.is_empty());
+                continue;
+            }
+            assert_eq!(tint.vertices.len(), 4);
+            for v in tint.vertices {
+                let c = v.color;
+                assert!(r.contains(v.pos));
+                assert!((48..=85).contains(&c.a()));
+                assert!(c.b() > c.g() && c.g() > c.r() && c.b() <= c.a());
+            }
+        }
+    }
+}
+
+#[test]
+fn dragging_a_bitmap_selection_never_reloads_or_uploads_texels() {
+    let (ctx, mut app) = wide_example();
+    let size = vec2(1440., 944.);
+    let a = pos2(440., 189.);
+    let m = egui::Modifiers::ALT;
+    for zoom in 0..3 {
+        app.tabs[0].v.zoom = zoom;
+        frame(&ctx, &mut app, size, vec![], m);
+        let loads = app.tabs[0].paint.loads;
+        let b = pos2(733., 218.);
+        for events in [
+            vec![egui::Event::PointerMoved(a), button(a, true, m)],
+            vec![egui::Event::PointerMoved(b)],
+            vec![button(b, false, m)],
+        ] {
+            assert_eq!(frame(&ctx, &mut app, size, events, m), 0);
+        }
+        assert_eq!(app.tabs[0].paint.loads, loads);
+        assert!(app.tabs[0].sel.is_some_and(|s| s.rect && s.first != s.last));
+    }
 }

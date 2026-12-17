@@ -44,7 +44,7 @@ jobs:
           key: desktop-3-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo +stable build --locked --release --target ${{ matrix.target }}
       - run: cargo +stable test --locked --release --tests --target ${{ matrix.target }}
-      - name: Build, install, launch and uninstall
+      - name: Sign and verify the installer, application and uninstaller
         run: ./scripts/windows.ps1 -Target ${{ matrix.target }} -Arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:
@@ -168,9 +168,47 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  provenance:
+    name: Sign and verify all 13 packages
+    needs: [windows, macos, linux, verify]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Sign installer digests with the GitHub Actions workflow identity
+        id: provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: 'packages/*'
+          create-storage-record: false
+      - name: Check each package against the signed bundle and this commit
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$BUNDLE" packages/BitRaster-provenance.jsonl
+          bash scripts/verify-provenance.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: packages/BitRaster-provenance.jsonl
+          archive: false
+          if-no-files-found: error
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, macos, linux, verify]
+    needs: provenance
     runs-on: ubuntu-24.04
     permissions:
       actions: read

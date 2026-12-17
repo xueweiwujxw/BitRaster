@@ -22,7 +22,8 @@ struct Paint {
 type ViewKey = (GridSpec, bitraster::BitFormat, usize, usize, u64, usize);
 
 // Merge adjacent scanlines before drawing. The normal case is a rectangle
-// or a wrapped range with two partial ends. Never paint over a selected bit.
+// or a wrapped range with two partial ends. Tint once per band, keeping
+// opaque strokes entirely outside the selection even at one pixel per bit.
 #[derive(Default)]
 struct BitmapBands(Vec<Rect>);
 
@@ -36,33 +37,76 @@ impl BitmapBands {
         }
         self.0.push(r);
     }
-    fn outline(&self, origin: Pos2) -> egui::Mesh {
+    fn fill(&self, layer: usize) -> egui::Mesh {
         let mut mesh = egui::Mesh::default();
-        let mut strip = |x0: f32, y0: f32, x1: f32, y1: f32| {
-            if x1 > x0 && y1 > y0 {
-                mesh.add_colored_rect(Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)), BLUE);
+        // For hairline selections keep every original sample, including
+        // the one pixel in the center of the locator.
+        if matches!(self.0.as_slice(),[r] if r.width().min(r.height())<=2.) {
+            return mesh;
+        }
+        // Premultiply in the display color space used by the painter. Even
+        // in the strongest tint, black and white retain 171 levels of range.
+        let tint = if layer == 0 {
+            Color::from_rgba_premultiplied(0, 37, 84, 84)
+        } else {
+            Color::from_rgba_premultiplied(0, 23, 54, 54)
+        };
+        for &r in &self.0 {
+            mesh.add_colored_rect(r, tint);
+        }
+        mesh
+    }
+
+    // The bands are sorted and never overlap vertically. Subtract their
+    // union from the expanded rectangle so even the short ends of a wrapped
+    // selection keep all their data pixels.
+    fn outside(&self, mesh: &mut egui::Mesh, rect: Rect, color: Color) {
+        let mut draw = |r: Rect| {
+            if r.is_positive() {
+                mesh.add_colored_rect(r, color);
             }
         };
-        for (i, r) in self.0.iter().enumerate() {
-            let (x0, x1, y0, y1) = (r.left(), r.right(), r.top(), r.bottom());
-            strip(x0 - 1., y0, x0, y1);
-            strip(x1, y0, x1 + 1., y1);
-            // At a step in the outline, omit the part shared with the next band.
-            let above = i
-                .checked_sub(1)
-                .map(|j| self.0[j])
-                .filter(|n| n.bottom() == y0);
-            let below = self.0.get(i + 1).copied().filter(|n| n.top() == y1);
-            for (y, neighbor) in [(y0 - 1., above), (y1, below)] {
-                if let Some(n) = neighbor {
-                    strip(x0, y, x1.min(n.left()), y + 1.);
-                    strip(x0.max(n.right()), y, x1, y + 1.);
-                } else {
-                    strip(x0, y, x1, y + 1.);
+        let mut rest = rect;
+        for band in &self.0 {
+            let overlap = rest.intersect(*band);
+            if overlap.is_positive() {
+                let (above, down) = rest.split_top_bottom_at_y(overlap.top());
+                let (middle, below) = down.split_top_bottom_at_y(overlap.bottom());
+                draw(above);
+                draw(middle.split_left_right_at_x(overlap.left()).0);
+                draw(middle.split_left_right_at_x(overlap.right()).1);
+                rest = below;
+            }
+        }
+        draw(rest);
+    }
+    fn outline(&self, origin: Pos2, pinpoint: bool) -> egui::Mesh {
+        let mut mesh = egui::Mesh::default();
+        let edge = Color::from_rgb(0, 91, 233);
+        for (width, color) in [(3., Color::WHITE), (2., edge)] {
+            for &r in &self.0 {
+                self.outside(&mut mesh, r.expand(width), color);
+            }
+            if let [r] = self.0.as_slice() {
+                if pinpoint && r.width() <= 4. && r.height() <= 4. {
+                    let c = r.center();
+                    let line = 2. * width - 3.;
+                    for size in [vec2(25., line), vec2(line, 25.)] {
+                        self.outside(&mut mesh, Rect::from_center_size(c, size), color);
+                    }
                 }
             }
-            strip(origin.x - 5., y0, origin.x - 2., y1);
-            strip(x0, origin.y - 5., x1, origin.y - 2.);
+        }
+        for r in &self.0 {
+            let marker = |x0, y0, x1, y1| Rect::from_min_max(pos2(x0, y0), pos2(x1, y1));
+            mesh.add_colored_rect(
+                marker(origin.x - 7., r.top(), origin.x - 3., r.bottom()),
+                edge,
+            );
+            mesh.add_colored_rect(
+                marker(r.left(), origin.y - 7., r.right(), origin.y - 3.),
+                edge,
+            );
         }
         mesh
     }
@@ -1024,7 +1068,14 @@ impl Tab {
             }
         }
         if !bands.0.is_empty() {
-            ui.painter_at(outer).add(bands.outline(data.min));
+            if self.sel.is_some() {
+                let tint = bands.fill(self.doc.lab.mode);
+                if !tint.is_empty() {
+                    p.add(tint);
+                }
+            }
+            ui.painter_at(outer)
+                .add(bands.outline(data.min, self.sel.is_some() && sel.first == sel.last));
         }
         Ok(())
     }

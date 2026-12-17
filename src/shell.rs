@@ -552,6 +552,16 @@ impl App {
                                 ui.label(RichText::new(v).size(13.).color(MUTED));
                                 ui.add_space(5.);
                             }
+                            if t.v.mode == 0 && t.sel.is_some() && ui.available_width() > 220. {
+                                let r = t.region();
+                                let summary = if r.rows > 1 {
+                                    format!("选区  {} × {} 位", r.width, r.rows)
+                                } else {
+                                    format!("选区  {} 位", r.width)
+                                };
+                                ui.label(RichText::new(summary).size(13.).color(BLUE));
+                                ui.add_space(5.);
+                            }
                             ui.allocate_ui_with_layout(
                                 vec2(ui.available_width(), 26.),
                                 egui::Layout::left_to_right(egui::Align::Center),
