@@ -254,6 +254,14 @@ pub struct Code {
     pub known: u64,
 }
 impl Code {
+    pub fn symbols(&self) -> Vec<Option<u8>> {
+        (0..self.word.bits)
+            .map(|i| {
+                (crate::lab::value(&self.mask, i) != 0)
+                    .then(|| crate::lab::value(&self.word.bytes, i))
+            })
+            .collect()
+    }
     pub fn parse(input: &str, hex: bool) -> Res<Self> {
         let mut data = String::new();
         let mut mask = String::new();

@@ -21,6 +21,8 @@ strip = true
 panic = "abort"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8.23"
 egui-file-dialog = "0.10.0"
 
 [target.'cfg(not(windows))'.dependencies]
