@@ -31,6 +31,10 @@ Windows 主程序、安装程序和卸载程序使用临时自签名证书。mac
 
 Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置。
 
+## 开发分支 · 协议模板与自定义误码率
+
+当前开发分支可从「帮助 → 打开协议与误码示例」直接试用。公开的 v0.3.4 安装包仍保持原状。通过「字段 → 协议模板」定义帧和字段，在「分析 → 自定义误码率」选择参考源及比较范围。查看[配置和统计规则](docs/protocol.md)及[可复用模板](samples/payload.toml)。
+
 ## 0.3.4 选区和分析结果
 
 [查看新版位图选区](docs/gallery.md#新版位图选区)　·　[查看误码率分析](docs/gallery.md#85-同步码误码率)
@@ -96,6 +100,7 @@ Linux 需要图形桌面与可用的 OpenGL 驱动。卸载时保留用户配置
 | sample-errors.bin | HEX 查找 D3A57C96，允许 1 位错误 | 255 处，最常见间距 128 位 |
 | sample-errors.bin | 用 sample-128bit.bin 作参考，不搜索偏移 | 34 / 32,768 位 |
 | sample-errors.bin | 只检查帧首同步码 D3A57C96 | 33 / 8,192 位 |
+| payload.bin + payload.toml（开发分支） | PRBS15 仅载荷连续 | 65 / 237,568 位，5 / 256 帧 |
 | prbs15.bin | PRBS 自动识别 | 99 / 65,536 位，13 / 512 帧 |
 
 Only synchronized, known bits support a meaningful BER. A sync-word measurement covers just those positions. Check for insertions, deletions and phase shifts before comparing entire files. A candidate frame length or PRBS fit needs independent validation.
