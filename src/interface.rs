@@ -18,6 +18,15 @@ fn number(ui: &mut Ui, title: &str, n: &mut u64, min: u64, max: u64) {
     ui.add(egui::DragValue::new(n).range(min..=max));
 }
 fn chart(ui: &mut Ui, points: &[f64], label: &str, step: usize) -> Option<usize> {
+    plot_series(ui, points, label, step, None)
+}
+fn plot_series(
+    ui: &mut Ui,
+    points: &[f64],
+    label: &str,
+    step: usize,
+    quality: Option<&signal::Quality>,
+) -> Option<usize> {
     let (lo, hi) = points
         .iter()
         .filter(|x| x.is_finite())
@@ -50,7 +59,11 @@ fn chart(ui: &mut Ui, points: &[f64], label: &str, step: usize) -> Option<usize>
         p.text(
             r.right_top() - vec2(6., -2.),
             egui::Align2::RIGHT_TOP,
-            format!("最小  {lo:.4}      最大  {hi:.4}"),
+            if quality.is_some() {
+                format!("最小  {lo:.3e}      最大  {hi:.3e}")
+            } else {
+                format!("最小  {lo:.4}      最大  {hi:.4}")
+            },
             FontId::proportional(13.),
             gray,
         );
@@ -72,13 +85,14 @@ fn chart(ui: &mut Ui, points: &[f64], label: &str, step: usize) -> Option<usize>
             Stroke::new(1., edge(ui)),
         );
     }
+    let position = |idx: usize| quality.map_or((idx * step) as u64, |q| q.segment_start(idx));
     let ticks = (plot.width() / 84.).clamp(1., 6.) as usize;
     for i in 0..=ticks.min(points.len() - 1) {
         let idx = i * (points.len() - 1) / ticks.min(points.len() - 1).max(1);
         p.text(
             pos2(x(idx), plot.bottom() + 5.),
             egui::Align2::CENTER_TOP,
-            (idx * step).to_string(),
+            position(idx).to_string(),
             FontId::monospace(11.),
             gray,
         );
@@ -115,7 +129,19 @@ fn chart(ui: &mut Ui, points: &[f64], label: &str, step: usize) -> Option<usize>
         if res.clicked() {
             return Some(i);
         }
-        res.on_hover_text(format!("{}   ·   {}", i * step, points[i]));
+        res.on_hover_text(if let Some(q) = quality {
+            let b = &q.series[i];
+            format!(
+                "位 {} 至 {}    ·    {} / {}    ·    {:.5e}",
+                position(i),
+                position(i) + b.n - 1,
+                b.errors,
+                b.n,
+                b.rate()
+            )
+        } else {
+            format!("{}   ·   {}", position(i), points[i])
+        });
     }
     None
 }
@@ -478,6 +504,7 @@ impl Tab {
                         number(ui, "同步列", &mut f.stable, 1, u64::MAX)
                     }
                     ui.colored_label(secondary(ui), format!("起点 {} bit", sc.at));
+                    self.discard_stale_analysis();
                     if primary(ui, Mark::Play, "运行", 79., 28.) {
                         result = self.start(Work::Analyze)
                     }
@@ -1081,10 +1108,43 @@ impl Tab {
         let mut width = None;
         let mut mark = None;
         match self.report.as_ref() {
+            Output::Analyzing => {
+                ui.colored_label(
+                    accent(ui),
+                    format!("正在分析    {}", ACTIONS[self.form.action]),
+                );
+            }
+            Output::Cancelled => {
+                ui.label("已取消分析，可以重新运行。");
+            }
+            Output::Failed(reason) => {
+                ui.add_space(4.);
+                let warning = if ui.visuals().dark_mode {
+                    Color::from_rgb(255, 164, 157)
+                } else {
+                    Color::from_rgb(166, 35, 46)
+                };
+                egui::Frame::new()
+                    .fill(warning.gamma_multiply(0.07))
+                    .inner_margin(12.)
+                    .corner_radius(6.)
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.colored_label(
+                            warning,
+                            RichText::new(format!("{}未完成", ACTIONS[self.form.action])).strong(),
+                        );
+                        ui.label(reason);
+                    });
+            }
             Output::Report(r) => {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.colored_label(
-                        TEAL,
+                        if r.rate().is_some() && r.errors > 0 {
+                            warning_color(ui)
+                        } else {
+                            accent(ui)
+                        },
                         if let Some(rate) = r.rate() {
                             format!("误码率  {:.6e}     {} / {} 位", rate, r.errors, r.compared)
                         } else {
@@ -1096,13 +1156,25 @@ impl Tab {
                             )
                         },
                     );
-                    if let Some(period) = r.period {
+                    if r.kind == studio::Kind::Sync {
+                        ui.label(&r.note);
+                        if let Some(at) = r.rows.first().and_then(|row| row.first) {
+                            if ui.link(format!("首个错误 {at}")).clicked() {
+                                go = Some(at);
+                            }
+                        } else {
+                            ui.label("已比较的同步码未发现误码。");
+                        }
+                    } else if let Some(period) = r.period {
                         if ui.button("按间距对齐").clicked() {
                             go = Some(r.first_pos);
                             width = Some(period);
                         }
                     }
                 });
+                if r.kind == studio::Kind::Sync && r.rows.is_empty() {
+                    return Ok(());
+                }
                 ui.spacing_mut().item_spacing.y = 1.;
                 data_row(
                     ui,
@@ -1233,28 +1305,45 @@ impl Tab {
                 }
             }
             Output::Quality(q) => {
+                let warn = warning_color(ui);
                 ui.horizontal_wrapped(|ui| {
+                    ui.strong(&q.name);
                     ui.colored_label(
-                        TEAL,
+                        if q.all.errors == 0 { accent(ui) } else { warn },
                         format!(
-                            "{}     BER   {} / {} = {:.5e}    ·    错帧 {} / {}",
-                            q.name,
+                            "BER   {} / {} = {:.5e}",
                             q.all.errors,
                             q.all.n,
-                            q.all.rate(),
-                            q.fer.errors,
-                            q.fer.n
+                            q.all.rate()
                         ),
                     );
+                    if q.fer.n > 0 {
+                        ui.label(format!("错帧 {} / {}", q.fer.errors, q.fer.n));
+                    }
                     if let Some(x) = q.all.first {
                         if ui.link(format!("首个错误 {x}")).clicked() {
                             go = Some(x)
                         }
+                    } else {
+                        ui.label("已比较的位未发现误码。");
                     }
                 });
-                let y = q.series.iter().map(|b| b.rate()).collect::<Vec<_>>();
-                if let Some(i) = chart(ui, &y, "分段误码率", 1) {
-                    go = q.series[i].first
+                if q.uncompared > 0 {
+                    ui.colored_label(
+                        warn,
+                        format!("参考文件已结束，接收数据末尾 {} 位未比较。", q.uncompared),
+                    );
+                }
+                let tail = q.all.n % q.pitch;
+                if tail > 0 {
+                    ui.label(format!("末尾 {tail} 位不足一帧，只计入 BER。"));
+                }
+                if q.all.errors > 0 {
+                    let y = q.series.iter().map(|b| b.rate()).collect::<Vec<_>>();
+                    if let Some(i) = plot_series(ui, &y, "分段误码率    /    RX 位", 1, Some(q))
+                    {
+                        go = Some(q.series[i].first.unwrap_or_else(|| q.segment_start(i)));
+                    }
                 }
             }
             Output::Period(period) => {

@@ -75,6 +75,32 @@ impl Default for Form {
     }
 }
 impl Form {
+    // Only compare inputs for the active analysis. Changing an unrelated
+    // edit or a chart metric must not invalidate the result.
+    fn same_analysis(&self, b: &Self) -> bool {
+        self.action == b.action
+            && match self.action {
+                0 => {
+                    self.kind == b.kind
+                        && self.word == b.word
+                        && self.tol == b.tol
+                        && self.aligned == b.aligned
+                }
+                1 => (self.low, self.high) == (b.low, b.high),
+                2 => self.kind == b.kind && self.word == b.word,
+                3 => {
+                    self.reference == b.reference
+                        && (self.tx, self.radius, self.limit) == (b.tx, b.radius, b.limit)
+                }
+                4 => (self.degree, self.limit) == (b.degree, b.limit),
+                5 => self.word == b.word && (self.radius, self.tol) == (b.radius, b.tol),
+                10 => {
+                    (self.low, self.high, self.rows, self.stable)
+                        == (b.low, b.high, b.rows, b.stable)
+                }
+                _ => true,
+            }
+    }
     fn code(&self) -> Res<Code> {
         if self.kind == 2 {
             let mut hex = String::new();
@@ -98,6 +124,9 @@ enum Work {
 }
 enum Output {
     Empty,
+    Analyzing,
+    Failed(String),
+    Cancelled,
     Report(studio::Report),
     Audit(signal::Audit, usize),
     Quality(signal::Quality),
@@ -108,6 +137,7 @@ enum Output {
     Period(bitraster::Period),
 }
 struct Job {
+    analysis: bool,
     stop: Arc<AtomicBool>,
     rx: mpsc::Receiver<Res<Output>>,
     started: Instant,
@@ -141,16 +171,34 @@ impl Tab {
             step: self.v.stride,
         }
     }
+    fn discard_stale_analysis(&mut self) {
+        if self
+            .analysis_form
+            .as_ref()
+            .is_some_and(|f| !f.same_analysis(&self.form))
+        {
+            if let Some(job) = self.job.as_ref().filter(|j| j.analysis) {
+                job.stop.store(true, Ordering::Relaxed);
+            }
+            self.report = Arc::new(Output::Empty);
+            self.analysis_form = None;
+        }
+    }
     fn start(&mut self, work: Work) -> Res<()> {
         if self.job.is_some() {
             return Err(err("请等待当前任务完成，或点击取消"));
         }
+        let analysis = matches!(work, Work::Analyze);
         let rev = self.doc.history.current();
         let scope = self.scope();
         let form = self.form.clone();
         let settings = self.doc.lab.clone();
         let reg = self.region();
-        let report = self.report.clone();
+        let report = if analysis {
+            Arc::new(Output::Empty)
+        } else {
+            self.report.clone()
+        };
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -160,7 +208,12 @@ impl Tab {
                 let result = run_work(work, rev, scope, form, settings, reg, &report, &flag);
                 let _ = tx.send(result);
             })?;
+        if analysis {
+            self.analysis_form = Some(self.form.clone());
+            self.report = Arc::new(Output::Analyzing);
+        }
         self.job = Some(Job {
+            analysis,
             stop,
             rx,
             started: Instant::now(),
@@ -176,7 +229,27 @@ impl Tab {
             Err(_) => Err(err("工作线程已结束")),
         };
         let elapsed = j.started.elapsed().as_secs_f32();
+        let analysis = j.analysis;
+        let cancelled = j.stop.load(Ordering::Relaxed);
         self.job = None;
+        if analysis {
+            self.discard_stale_analysis();
+            let Some(input) = self.analysis_form.as_ref() else {
+                return Ok(Some("分析参数已更改，请重新运行".into()));
+            };
+            if cancelled || res.is_err() {
+                let (state, message) = if cancelled {
+                    (Output::Cancelled, "已取消分析".to_owned())
+                } else {
+                    let reason = res.err().unwrap().to_string();
+                    let msg = format!("{}未完成    {reason}", ACTIONS[input.action]);
+                    (Output::Failed(reason), msg)
+                };
+                self.report = Arc::new(state);
+                self.panel = Panel::Results;
+                return Ok(Some(message));
+            }
+        }
         let output = res?;
         match output {
             Output::Done(saved) => {
@@ -194,6 +267,9 @@ impl Tab {
                 self.panel = Panel::Results;
             }
             _ => self.panel = Panel::Results,
+        }
+        if !analysis {
+            self.analysis_form = None;
         }
         self.report = Arc::new(output);
         Ok(Some(format!("分析完成   ·   {elapsed:.3} 秒")))
@@ -214,8 +290,13 @@ fn run_work(
     let (at, fmt, pitch) = (scope.at, scope.fmt, scope.pitch);
     let left = rev.bits.saturating_sub(at);
     let take = |max: u64| -> Res<u64> {
-        if f.limit > max {
-            Err(err("比较范围越界"))
+        if max == 0 {
+            Err(err("没有可比较的数据，请检查起点。"))
+        } else if f.limit > max {
+            Err(err(format!(
+                "需要 {} 位，最多可比较 {max} 位。请缩短范围或将位数设为 0。",
+                f.limit
+            )))
         } else {
             Ok(if f.limit == 0 { max } else { f.limit })
         }
@@ -294,16 +375,27 @@ fn run_work(
                 stop,
             )?),
             3 => {
+                if f.reference.as_os_str().is_empty() {
+                    return Err(err("请先选择已知的发送数据作为参考文件。"));
+                }
                 if !f.reference.is_file() {
-                    return Err(err("请先选择已知发送数据"));
+                    return Err(err("参考文件不存在，请重新选择。"));
                 }
                 let mut tx = Binary::new(File::open(&f.reference)?)?;
                 if f.tx >= tx.bit_len() {
-                    return Err(err("参考偏移越界"));
+                    return Err(err(format!(
+                        "TX 起点 {} 超出参考文件的 {} 位范围。",
+                        f.tx,
+                        tx.bit_len()
+                    )));
                 }
                 let mut start = f.tx;
                 if f.radius > 0 {
-                    let n = left.min(tx.bit_len() - start).min(2048 + f.radius) as usize;
+                    let available = left.min(tx.bit_len() - start);
+                    if available < f.radius + 128 {
+                        return Err(err(format!("自动对齐需要至少 {} 位，当前只有 {available} 位。请减小窗口或设为 0 手动对齐。", f.radius+128)));
+                    }
+                    let n = available.min(2048 + f.radius) as usize;
                     let shift = signal::align(
                         &lab::bits(&mut b, fmt, at, n)?,
                         &lab::bits(&mut tx, Default::default(), start, n)?,
@@ -314,23 +406,33 @@ fn run_work(
                     start += shift.1 as u64;
                 }
                 let n = take((rev.bits - scope.at).min(tx.bit_len() - start))?;
-                Output::Quality(signal::quality(
+                let mut q = signal::quality(
                     &mut b,
                     scope,
                     n,
                     signal::Expected::Reference(&mut tx, start),
                     stop,
-                )?)
+                )?;
+                if f.limit == 0 && rev.bits - scope.at > n {
+                    q.uncompared = rev.bits - scope.at - n;
+                }
+                Output::Quality(q)
             }
             4 => {
+                let count = take(left)?;
+                if count < 256 {
+                    return Err(err(format!(
+                        "PRBS 锁定至少需要 256 位，当前只有 {count} 位。请扩大范围。"
+                    )));
+                }
                 let seq = signal::lock(
-                    &lab::bits(&mut b, fmt, at, left.min(2048) as usize)?,
+                    &lab::bits(&mut b, fmt, at, count.min(2048) as usize)?,
                     f.degree,
                 )?;
                 Output::Quality(signal::quality(
                     &mut b,
                     scope,
-                    take(left)?,
+                    count,
                     signal::Expected::<File>::Prbs(seq),
                     stop,
                 )?)

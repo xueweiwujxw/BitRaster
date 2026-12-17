@@ -517,8 +517,12 @@ pub fn align(rx: &[u8], tx: &[u8], radius: usize, stop: &AtomicBool) -> Res<(usi
         }
     }
     require(
-        best < n / 4 && next > best,
-        "未找到唯一可信偏移。请手动指定两侧起点。",
+        best < n / 4,
+        "对齐误差过大。请检查参考文件、位序和两侧起点。",
+    )?;
+    require(
+        next > best,
+        "多个偏移同样匹配。请将对齐窗口设为 0，手动指定两侧起点。",
     )?;
     Ok(off)
 }
@@ -544,6 +548,8 @@ impl Bucket {
 pub struct Quality {
     pub name: String,
     pub all: Bucket,
+    /// Trailing RX bits outside a shorter reference when comparing to EOF.
+    pub uncompared: u64,
     pub fer: Bucket,
     pub series: Vec<Bucket>,
     pub columns: Vec<Bucket>,
@@ -553,10 +559,17 @@ pub struct Quality {
     pub pitch: u64,
 }
 impl Quality {
+    /// First absolute RX bit in a bucket indexed by floor(bit * buckets / n).
+    pub fn segment_start(&self, i: usize) -> u64 {
+        self.start + (i as u128 * self.all.n as u128).div_ceil(self.series.len() as u128) as u64
+    }
     pub fn csv(&self, w: &mut impl Write, stop: &AtomicBool) -> Res<()> {
         writeln!(w, "source,{}", csv_safe(&self.name))?;
         writeln!(w, "start_bit,{}", self.start)?;
         writeln!(w, "frame_bits,{}", self.pitch)?;
+        if self.uncompared > 0 {
+            writeln!(w, "uncompared_rx_bits,{}", self.uncompared)?;
+        }
         writeln!(w, "kind,index,errors,compared,rate,first_bit")?;
         for (tag, items) in [
             ("BER", std::slice::from_ref(&self.all)),
