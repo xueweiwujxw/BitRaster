@@ -1,10 +1,10 @@
-# BitRaster 0.3.3 界面图册
+# BitRaster 0.3.4 界面图册
 
-[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.3)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
+[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.4)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
 
-[选区与误码率反馈](#选区与误码率反馈)　·　[右键菜单](#右键菜单)　·　[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
+[新版位图选区](#新版位图选区)　·　[选区与误码率反馈](#选区与误码率反馈)　·　[右键菜单](#右键菜单)　·　[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
 
-共 91 张。第 1 至 71 张采自 0.3.0，第 72 至 80 张展示 0.3.2 的右键菜单，第 81 至 91 张采自 0.3.3。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
+共 97 张。第 1 至 71 张采自 0.3.0，第 72 至 80 张展示 0.3.2 的右键菜单，第 81 至 91 张采自 0.3.3，第 92 至 97 张采自 0.3.4。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
 
 ## 工作区与数据视图
 
@@ -579,3 +579,41 @@
 完整比较 512 个同步码，没有异常码字时显示明确结论。
 
 [![同步码零误码](screenshots/ber-clean.webp)](screenshots/ber-clean.webp)
+
+## 新版位图选区
+
+### 92 1 px/bit 框选
+
+深蓝与浅蓝分别保留黑、白位的明暗关系，选区范围在密集图案中仍然可见。
+
+[![1 px/bit 框选](screenshots/selection-tint-1px.webp)](screenshots/selection-tint-1px.webp)
+
+### 93 2 px/bit 框选
+
+跨行框选只在外侧画蓝白边线。状态栏显示选区宽度和行数。
+
+[![2 px/bit 框选](screenshots/selection-tint-2px.webp)](screenshots/selection-tint-2px.webp)
+
+### 94 3 px/bit 网格
+
+保留网格与数据之间的明暗差异。
+
+[![3 px/bit 网格](screenshots/selection-grid-3px.webp)](screenshots/selection-grid-3px.webp)
+
+### 95 单点定位
+
+十字指向选中的 1 像素，中心保留原始位值。
+
+[![单点定位](screenshots/selection-point.webp)](screenshots/selection-point.webp)
+
+### 96 单行选区
+
+宽度或高度不超过两个逻辑像素的细长矩形保留原色。
+
+[![单行选区](screenshots/selection-line.webp)](screenshots/selection-line.webp)
+
+### 97 跨行连续选择
+
+首尾两行按实际起止位着色，中间完整行没有重复边框。
+
+[![跨行连续选择](screenshots/selection-wrap.webp)](screenshots/selection-wrap.webp)
