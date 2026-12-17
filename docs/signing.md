@@ -7,7 +7,7 @@
 使用支持 `gh attestation` 的 GitHub CLI。将下面的文件名换成下载的 EXE、DMG、DEB 或 RPM 文件名。
 
 ```sh
-gh attestation verify BitRaster-0.3.4-windows-x64-setup.exe --repo xueweiwujxw/BitRaster --signer-workflow xueweiwujxw/BitRaster/.github/workflows/desktop.yml
+gh attestation verify BitRaster-0.4.0-windows-x64-setup.exe --repo xueweiwujxw/BitRaster --signer-workflow xueweiwujxw/BitRaster/.github/workflows/desktop.yml
 ```
 
 发布页同时提供 `BitRaster-provenance.jsonl`。下载到同一目录后，可在上面的命令中增加 `--bundle BitRaster-provenance.jsonl` 来读取签名。要限定到某次构建，可再增加 `--source-digest` 和对应的完整 Git 提交 SHA。SHA256SUMS 可用来核对下载内容。
@@ -37,7 +37,7 @@ Desktop 在 main 和 v 开头标签的 push 构建中使用这些凭据。拉取
 在 macOS 上验证已公证的 Apple 芯片版镜像，可以运行以下命令。Intel 版请把文件名中的 `arm64` 改为 `x86_64`。
 
 ```sh
-dmg=BitRaster-0.3.4-macos-arm64.dmg
+dmg=BitRaster-0.4.0-macos-arm64.dmg
 hdiutil verify "$dmg"
 codesign --verify --strict --verbose=2 "$dmg"
 xcrun stapler validate "$dmg"
@@ -49,7 +49,7 @@ spctl --assess --type open --context context:primary-signature "$dmg"
 公共构建机为每次构建的每个架构生成一个临时的 Authenticode 代码签名证书，私钥不可导出。主程序、安装程序、卸载程序使用同一证书，打包后删除私钥。构建机不会更改根信任库。安装时再次检查签名者和应用内容。用 PowerShell 查看签名时，临时证书会显示信任链警告。
 
 ```powershell
-Get-AuthenticodeSignature .\BitRaster-0.3.4-windows-x64-setup.exe | Format-List Status, StatusMessage, SignerCertificate
+Get-AuthenticodeSignature .\BitRaster-0.4.0-windows-x64-setup.exe | Format-List Status, StatusMessage, SignerCertificate
 ```
 
 在受信任的 Windows 构建机上，`scripts/windows.ps1` 接受可选参数 `-SigningThumbprint`。传入当前用户个人证书存储区中的代码签名证书指纹，私钥需要可用。脚本通过 Windows SDK 的 SignTool 为应用、安装和卸载程序添加 SHA-256 签名与时间戳，并分别验证。此脚本还会执行安装、启动和卸载测试，应使用专用构建环境，避免影响日常安装。

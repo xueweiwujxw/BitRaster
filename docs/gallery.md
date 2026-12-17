@@ -1,10 +1,10 @@
-# BitRaster 0.3.4 界面图册
+# BitRaster 0.4.0 界面图册
 
-[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.4)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
+[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.4.0)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
 
-[新版位图选区](#新版位图选区)　·　[选区与误码率反馈](#选区与误码率反馈)　·　[右键菜单](#右键菜单)　·　[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
+[协议模板与自定义误码率](#协议模板与自定义误码率)　·　[新版位图选区](#新版位图选区)　·　[选区与误码率反馈](#选区与误码率反馈)　·　[右键菜单](#右键菜单)　·　[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
 
-共 97 张。第 1 至 71 张采自 0.3.0，第 72 至 80 张展示 0.3.2 的右键菜单，第 81 至 91 张采自 0.3.3，第 92 至 97 张采自 0.3.4。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
+共 113 张。第 1 至 71 张采自 0.3.0，第 72 至 80 张展示 0.3.2 的右键菜单，第 81 至 91 张采自 0.3.3，第 92 至 97 张采自 0.3.4，第 98 至 113 张采自 0.4.0。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
 
 ## 工作区与数据视图
 
@@ -617,3 +617,103 @@
 首尾两行按实际起止位着色，中间完整行没有重复边框。
 
 [![跨行连续选择](screenshots/selection-wrap.webp)](screenshots/selection-wrap.webp)
+
+## 协议模板与自定义误码率
+
+通过「帮助 → 打开协议与误码示例」复现。具体计算方式请参阅[协议与比较说明](protocol.md)。
+
+### 98 协议模板
+
+检查帧宽、同步字、计数器和 CRC32 的覆盖范围。载荷跨越 928 位，可直接参与比较。
+
+[![协议模板](screenshots/proto-edit-layout.webp)](screenshots/proto-edit-layout.webp)
+
+### 99 PRBS 参数
+
+只勾选载荷。发送端的序列在帧头和 CRC 期间暂停，接收端应选择「仅有效字段连续」。
+
+[![PRBS 参数](screenshots/proto-edit-ber.webp)](screenshots/proto-edit-ber.webp)
+
+### 100 小窗口
+
+840 × 622 窗口下检查参数、判定阈值和底部按钮。更矮的窗口可滚动中间设置区。
+
+[![小窗口](screenshots/proto-edit-ber-small.webp)](screenshots/proto-edit-ber-small.webp)
+
+### 101 TX 文件
+
+两路文件可以分别设置采样起点、步进、字节内位序和反相。TX 只存载荷时勾选对应选项。
+
+[![TX 文件](screenshots/proto-edit-tx.webp)](screenshots/proto-edit-tx.webp)
+
+### 102 循环码型
+
+示例中的 ? 跳过一个十六进制数字对应的四位，掩码中的 0 排除相应位。两者都会占用序列位置。
+
+[![循环码型](screenshots/proto-edit-pattern.webp)](screenshots/proto-edit-pattern.webp)
+
+### 103 首个 CRC 异常
+
+第 3 帧起点为 2048，第一处错误在 2132。校验值和实际值都显示在字段表上方。
+
+[![首个 CRC 异常](screenshots/proto-decode.webp)](screenshots/proto-decode.webp)
+
+### 104 按窗口统计
+
+每个窗口含 928 个有效位。第 3 段出现 1 个错误。点击该段会跳到首个错误位。
+
+[![按窗口统计](screenshots/proto-seg.webp)](screenshots/proto-seg.webp)
+
+### 105 按帧内列统计
+
+切换到逐列页会跳到第一个有错误的列。本例第 84 列发生 1 次错误，分母是 256 帧。
+
+[![按帧内列统计](screenshots/proto-cols.webp)](screenshots/proto-cols.webp)
+
+### 106 突发错误
+
+共 5 次。长度为 1 的有 2 次，长度为 2、3 和 58 的各 1 次。
+
+[![突发错误](screenshots/proto-burst.webp)](screenshots/proto-burst.webp)
+
+### 107 锁定与失锁
+
+位 49,216 开始的窗口有 58 / 928 个错误，达到 6.25%。下一窗口回到 0，记录恢复。
+
+[![锁定与失锁](screenshots/proto-state.webp)](screenshots/proto-state.webp)
+
+### 108 原始坐标
+
+第一处为 RX 位 2132，对应十六进制字节偏移 0x10A，字节内索引 4。
+
+[![原始坐标](screenshots/proto-err.webp)](screenshots/proto-err.webp)
+
+### 109 位图定位
+
+8 px/bit 放大后可以检查连续 58 个误码。两种红色区分 0 和 1，关闭标记可看原始位图。
+
+[![位图定位](screenshots/proto-zoom.webp)](screenshots/proto-zoom.webp)
+
+### 110 对照 · 整帧连续
+
+保持接收数据不变，只改序列推进策略。误码率达到 49.84%，结果区提示末窗失锁。
+
+[![对照 · 整帧连续](screenshots/proto-wrong.webp)](screenshots/proto-wrong.webp)
+
+### 111 对照 · 每帧复位
+
+第一帧仍对齐，后面 255 帧均有错误。此时应该核对发送端是否真的会按帧复位。
+
+[![对照 · 每帧复位](screenshots/proto-reset.webp)](screenshots/proto-reset.webp)
+
+### 112 参考文件提前结束
+
+这里特意只用接收文件的前 32 帧做 TX，演示覆盖率。重叠部分 29,696 位完全相同，另有 207,872 位没有参考，不能推断全文件无错误。
+
+[![参考文件提前结束](screenshots/proto-tx.webp)](screenshots/proto-tx.webp)
+
+### 113 非法 PRBS 种子
+
+输入 0 后检查提示。未通过配置校验时保留草稿，用户可以直接修改。
+
+[![非法 PRBS 种子](screenshots/proto-edit-fail.webp)](screenshots/proto-edit-fail.webp)
