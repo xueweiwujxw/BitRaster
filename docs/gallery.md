@@ -1,10 +1,10 @@
-# BitRaster 0.3.2 界面图册
+# BitRaster 0.3.3 界面图册
 
-[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.2)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
+[返回首页](../README.md)　·　[安装包](https://github.com/xueweiwujxw/BitRaster/releases/tag/v0.3.3)　·　[示例数据](../samples)　·　[使用指南](../assets/guide.txt)
 
-[右键菜单](#右键菜单)　·　[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
+[选区与误码率反馈](#选区与误码率反馈)　·　[右键菜单](#右键菜单)　·　[工作区与数据视图](#工作区与数据视图)　·　[位图与偏移](#位图与偏移)　·　[查找与分析](#查找与分析)　·　[字段与数据处理](#字段与数据处理)　·　[顶部菜单](#顶部菜单)　·　[文件、配置与帮助](#文件配置与帮助)
 
-共 80 张。前 71 张采自 0.3.0，最后 9 张展示 0.3.2 的右键菜单。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
+共 91 张。第 1 至 71 张采自 0.3.0，第 72 至 80 张展示 0.3.2 的右键菜单，第 81 至 91 张采自 0.3.3。点击图片查看原尺寸。使用合成数据，在 Linux 下通过应用的 egui 绘制代码和 OpenGL 离屏渲染截取。常规窗口为 1440 × 944，小窗口为 840 × 622。截图不含系统标题栏。Windows 使用 wgpu，字体栅格化、文件位置和系统缩放可能有差异。macOS 的常用快捷键使用 Command。
 
 ## 工作区与数据视图
 
@@ -511,3 +511,71 @@
 在靠近右下角的位置打开菜单。窗口宽度为 840 像素，菜单仍在窗口内。
 
 [![小窗口](screenshots/context-small.webp)](screenshots/context-small.webp)
+
+## 选区与误码率反馈
+
+### 81 位图框选，1 px/bit
+
+蓝线只画在选区外侧。上方和左侧标尺同步标出范围。
+
+[![位图框选，1 px/bit](screenshots/selection-1px.webp)](screenshots/selection-1px.webp)
+
+### 82 位图框选，2 px/bit
+
+多行选区保留位图原色，行与行之间没有选区边框。
+
+[![位图框选，2 px/bit](screenshots/selection-2px.webp)](screenshots/selection-2px.webp)
+
+### 83 位图框选，3 px/bit
+
+放大后同一组选中位仍然清晰可见。
+
+[![位图框选，3 px/bit](screenshots/selection-3px.webp)](screenshots/selection-3px.webp)
+
+### 84 二进制框选
+
+选中第 64 至 87 位（从 0 开始计数）。每组八位之间的空格不计入选区。
+
+[![二进制框选](screenshots/binary-selection.webp)](screenshots/binary-selection.webp)
+
+### 85 同步码误码率
+
+以 128 位为一帧，只比较每帧开头的 D3A57C96。结果为 33 / 8192，表格只列出两个异常码字。
+
+[![同步码误码率](screenshots/ber-sync.webp)](screenshots/ber-sync.webp)
+
+### 86 参考文件误码率
+
+参考数据已对齐，34 / 32768 位不同。点击分段图的峰值可定位到段内首个误码。
+
+[![参考文件误码率](screenshots/ber-reference.webp)](screenshots/ber-reference.webp)
+
+### 87 PRBS 锁定
+
+样本锁定为 PRBS15，比较 65536 位，发现 99 个误码，分布在 13 个帧中。
+
+[![PRBS 锁定](screenshots/ber-prbs.webp)](screenshots/ber-prbs.webp)
+
+### 88 PRBS 未锁定
+
+对普通遥测数据运行 PRBS 分析，错误原因留在结果区，无法导出上次的结果。
+
+[![PRBS 未锁定](screenshots/ber-unlocked.webp)](screenshots/ber-unlocked.webp)
+
+### 89 比较范围越界
+
+请求比较 40000 位，参考文件只有 32768 位。界面给出可比较的位数。
+
+[![比较范围越界](screenshots/ber-range.webp)](screenshots/ber-range.webp)
+
+### 90 参考文件提前结束
+
+只有两侧共有的 32768 位参与比较。已比较部分没有误码，接收文件还有 32768 位未验证。
+
+[![参考文件提前结束](screenshots/ber-incomplete.webp)](screenshots/ber-incomplete.webp)
+
+### 91 同步码零误码
+
+完整比较 512 个同步码，没有异常码字时显示明确结论。
+
+[![同步码零误码](screenshots/ber-clean.webp)](screenshots/ber-clean.webp)

@@ -13,6 +13,13 @@ fn secondary(ui: &Ui) -> Color {
         MUTED
     }
 }
+fn warning_color(ui: &Ui) -> Color {
+    if ui.visuals().dark_mode {
+        Color::from_rgb(255, 192, 115)
+    } else {
+        Color::from_rgb(151, 67, 9)
+    }
+}
 fn accent(ui: &Ui) -> Color {
     if ui.visuals().dark_mode {
         SKY
@@ -231,7 +238,7 @@ fn primary(ui: &mut Ui, icon: Mark, title: &str, w: f32, h: f32) -> bool {
     let x = r.center().x - (text.size().x + 25.) / 2.;
     glyph(p, pos2(x + 8., r.center().y), icon, Color::WHITE);
     p.galley(
-        pos2(x + 25., r.center().y - text.size().y / 2.),
+        pos2(x + 25., r.center().y - text.size().y / 2.).round_to_pixels(p.pixels_per_point()),
         text,
         Color::WHITE,
     );
@@ -266,7 +273,8 @@ fn nav_tab(ui: &mut Ui, name: &str, icon: Mark, active: bool, show_icon: bool, h
         glyph(p, rect.left_center() + vec2(pad + 8., 0.), icon, fg);
     }
     p.galley(
-        rect.left_center() + vec2(pad + label, -galley.size().y / 2.),
+        (rect.left_center() + vec2(pad + label, -galley.size().y / 2.))
+            .round_to_pixels(p.pixels_per_point()),
         galley,
         fg,
     );
@@ -469,7 +477,19 @@ impl App {
                                 (width - 44.).max(28.),
                             );
                             cp.with_clip_rect(Rect::from_min_size(r.min, vec2(r.width(), 28.)))
-                                .galley(r.min + vec2(34., 9.), text, ink);
+                                .galley(
+                                    (r.min
+                                        + vec2(
+                                            34.,
+                                            19. - text
+                                                .rows
+                                                .first()
+                                                .map_or(0., |row| row.rect.height() * 0.5),
+                                        ))
+                                    .round_to_pixels(p.pixels_per_point()),
+                                    text,
+                                    ink,
+                                );
                             cp.text(
                                 r.min + vec2(34., 38.),
                                 egui::Align2::LEFT_CENTER,

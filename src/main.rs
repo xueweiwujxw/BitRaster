@@ -12,6 +12,7 @@ use bitraster::{
     studio::{self, Code, History, Region, Revision},
     transform, Binary, BitOrder,
 };
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
     self, pos2, vec2, Color32 as Color, Context, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui,
 };
@@ -89,7 +90,13 @@ fn fonts(ctx: &Context) {
     let name = "BitRasterSC".to_owned();
     defs.font_data.insert(
         name.clone(),
-        egui::FontData::from_static(include_bytes!("../assets/ui.otf")).into(),
+        // Center CJK ink alongside the Latin capitals and figures on the same line.
+        egui::FontData::from_static(include_bytes!("../assets/ui.otf"))
+            .tweak(egui::FontTweak {
+                y_offset_factor: -0.073,
+                ..Default::default()
+            })
+            .into(),
     );
     for family in defs.families.values_mut() {
         family.push(name.clone());

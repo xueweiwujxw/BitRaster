@@ -21,6 +21,64 @@ struct Paint {
 }
 type ViewKey = (GridSpec, bitraster::BitFormat, usize, usize, u64, usize);
 
+// Merge adjacent scanlines before drawing. The normal case is a rectangle
+// or a wrapped range with two partial ends. Never paint over a selected bit.
+#[derive(Default)]
+struct BitmapBands(Vec<Rect>);
+
+impl BitmapBands {
+    fn push(&mut self, r: Rect) {
+        if let Some(last) = self.0.last_mut() {
+            if last.x_range() == r.x_range() && last.bottom() == r.top() {
+                last.max.y = r.bottom();
+                return;
+            }
+        }
+        self.0.push(r);
+    }
+    fn outline(&self, origin: Pos2) -> egui::Mesh {
+        let mut mesh = egui::Mesh::default();
+        let mut strip = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            if x1 > x0 && y1 > y0 {
+                mesh.add_colored_rect(Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)), BLUE);
+            }
+        };
+        for (i, r) in self.0.iter().enumerate() {
+            let (x0, x1, y0, y1) = (r.left(), r.right(), r.top(), r.bottom());
+            strip(x0 - 1., y0, x0, y1);
+            strip(x1, y0, x1 + 1., y1);
+            // At a step in the outline, omit the part shared with the next band.
+            let above = i
+                .checked_sub(1)
+                .map(|j| self.0[j])
+                .filter(|n| n.bottom() == y0);
+            let below = self.0.get(i + 1).copied().filter(|n| n.top() == y1);
+            for (y, neighbor) in [(y0 - 1., above), (y1, below)] {
+                if let Some(n) = neighbor {
+                    strip(x0, y, x1.min(n.left()), y + 1.);
+                    strip(x0.max(n.right()), y, x1, y + 1.);
+                } else {
+                    strip(x0, y, x1, y + 1.);
+                }
+            }
+            strip(origin.x - 5., y0, origin.x - 2., y1);
+            strip(x0, origin.y - 5., x1, origin.y - 2.);
+        }
+        mesh
+    }
+}
+
+// A row contains a space after every full octet except the last. Use the
+// actual laid-out glyph edges, including kerning and device-pixel rounding.
+fn binary_hit(line: &egui::Galley, x: f32) -> Option<usize> {
+    let row = line.rows.first()?;
+    let i = row
+        .glyphs
+        .partition_point(|g| g.pos.x <= x)
+        .checked_sub(1)?;
+    (x < row.x_offset(i + 1) && row.glyphs[i].chr != ' ').then_some(i - i / 9)
+}
+
 // Texture coordinates wrap at the edges. A move changes the UV origin and
 // replaces only the strips uncovered by the move, including diagonal moves.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -482,7 +540,10 @@ impl Tab {
         } else {
             15.
         });
-        let cw = ui.fonts(|f| f.glyph_width(&font, '0'));
+        let scale = ui.painter().pixels_per_point();
+        let cw = ui
+            .fonts(|f| f.glyph_width(&font, '0'))
+            .round_to_pixels(scale);
         let pitch = self.pitch();
         let mut cell = ZOOMS[self.v.zoom] as f32;
         let unit = self.unit();
@@ -495,7 +556,10 @@ impl Tab {
         } else {
             unit.field_width() as f32 * cw + 8.
         };
-        let data = Rect::from_min_max(outer.min + vec2(left, 29.), outer.max - vec2(14., 14.));
+        let data = Rect::from_min_max(
+            (outer.min + vec2(left, 29.)).round_to_pixels(scale),
+            outer.max - vec2(14., 14.),
+        );
         let last = self.bits().saturating_sub(self.origin.saturating_add(1)) / pitch;
         let mut line = self.top.saturating_sub(self.origin) / pitch;
         let wheel = &mut self.paint.wheel;
@@ -540,7 +604,11 @@ impl Tab {
                 delta = -scroll;
             }
         }
-        let dy = if bitmap { cell } else { 23. };
+        let dy = if bitmap {
+            cell
+        } else {
+            23_f32.round_to_pixels(scale)
+        };
         let rows = (data.height() / dy).floor().clamp(1., 8192.) as usize;
         let cols = (if bitmap {
             (data.width() / cell) as usize
@@ -556,7 +624,7 @@ impl Tab {
         let has_hex = matches!(mode, View::Hex | View::HexAscii);
         let reserve = if ascii { (nbytes + 6) as f32 * cw } else { cw };
         let gap = ((data.width() - reserve) / nbytes as f32).clamp(3. * cw, 5.6 * cw);
-        let ascii_start = data.left() + gap * nbytes as f32 + 3. * cw;
+        let ascii_start = (data.left() + gap * nbytes as f32 + 3. * cw).round_to_pixels(scale);
         let q = mode.column_quantum();
         if delta != egui::Vec2::ZERO {
             let dx = match mode {
@@ -652,6 +720,7 @@ impl Tab {
             response.hover_pos()
         };
         let pressed_bit;
+        let mut binary_lines = Vec::new();
         if bitmap {
             txt(low, top, unit.ruler_label().into(), MUTED);
             let step = 8 * ((74. / (cell * 8.)).ceil() as usize);
@@ -722,7 +791,18 @@ impl Tab {
                     );
                 }
             } else {
-                txt(low, top, mode.heading(cols, unit, self.col), MUTED);
+                txt(low, top, unit.heading().into(), MUTED);
+                txt(
+                    data.left(),
+                    top,
+                    if matches!(mode, View::Binary) {
+                        "BITS"
+                    } else {
+                        "TEXT"
+                    }
+                    .into(),
+                    MUTED,
+                );
             }
             // A HEX page repeats the same 256 labels. Share their laid-out
             // glyphs for this pass, without retaining font atlas UVs across DPI changes.
@@ -737,7 +817,7 @@ impl Tab {
                     );
                 }
                 let (a, b) = line.split_at(unit.field_width());
-                txt(low, y + 11., a.trim().into(), MUTED);
+                txt(low, y + dy * 0.5, a.trim().into(), MUTED);
                 if has_hex {
                     for k in 0..nbytes {
                         let Some(word) = b.get(3 * k..3 * k + 2) else {
@@ -761,15 +841,15 @@ impl Tab {
                         });
                         let pos = pos2(
                             data.left() + k as f32 * gap,
-                            y + 11. - galley.size().y * 0.5,
+                            y + dy * 0.5 - galley.size().y * 0.5,
                         );
-                        p.galley(pos, galley.clone(), color);
+                        p.galley(pos.round_to_pixels(scale), galley.clone(), color);
                     }
                     if ascii {
                         if let Some(s) = b.get(nbytes * 3 + 3..) {
                             txt(
                                 ascii_start,
-                                y + 11.,
+                                y + dy * 0.5,
                                 s.rsplit_once('|').map_or_else(
                                     || s.into(),
                                     |(data, tail)| format!("{data}{tail}"),
@@ -784,26 +864,32 @@ impl Tab {
                             .count();
                         txt(
                             data.left() + k as f32 * gap,
-                            y + 11.,
+                            y + dy * 0.5,
                             format!("[{tail}"),
                             MUTED,
                         );
                     }
+                } else if matches!(mode, View::Binary) {
+                    let line = p.layout_no_wrap(b.to_owned(), font.clone(), INK);
+                    let pos = pos2(data.left(), y + (dy - line.size().y) * 0.5);
+                    p.galley(pos.round_to_pixels(scale), line.clone(), INK);
+                    binary_lines.push(line);
                 } else {
-                    txt(data.left(), y + 11., b.into(), INK);
+                    txt(data.left(), y + dy * 0.5, b.into(), INK);
                 }
             }
             let hit = |mouse: Pos2| {
+                let row = ((mouse.y - data.top()) / dy) as usize;
                 let n = ((mouse.x - data.left()) / cw) as usize;
                 let x = match mode {
-                    View::Binary => n / 9 * 8 + (n % 9).min(7),
+                    View::Binary => binary_hit(binary_lines.get(row)?, mouse.x - data.left())?,
                     View::Text => n * 8,
                     View::HexAscii if mouse.x >= ascii_start => {
                         ((mouse.x - ascii_start) / cw) as usize * 8
                     }
                     _ => ((mouse.x - data.left()) / gap) as usize * 8,
                 };
-                spec.position(x, ((mouse.y - data.top()) / dy) as usize)
+                spec.position(x, row)
             };
             pressed_bit = press.filter(|p| data.contains(*p)).and_then(hit);
             hover = pointer.filter(|p| data.contains(*p)).and_then(hit);
@@ -871,9 +957,19 @@ impl Tab {
             bounds.start.saturating_sub(self.origin) % pitch,
             (bounds.end - 1).saturating_sub(self.origin) % pitch,
         );
+        let mut bands = BitmapBands::default();
+        let highlight = |rect: Rect| {
+            p.rect_filled(rect, 0., Color::from_rgba_unmultiplied(253, 148, 36, 60));
+            p.rect_stroke(
+                rect,
+                0.,
+                Stroke::new(1., Color::from_rgb(236, 120, 20)),
+                egui::StrokeKind::Inside,
+            );
+        };
         for y in 0..rows {
             let start = spec.row_start(y);
-            if start >= bounds.end {
+            if start >= bounds.end || start >= spec.bit_len {
                 break;
             }
             if start.saturating_add(pitch) <= bounds.start {
@@ -888,36 +984,37 @@ impl Tab {
                 )
             };
             let a = (a / self.v.stride) as usize;
-            let b = b.div_ceil(self.v.stride) as usize;
+            let b = b.min(spec.bit_len - start).div_ceil(self.v.stride) as usize;
             let a = a.saturating_sub(self.col).min(cols);
             let b = b.saturating_sub(self.col).min(cols);
             if b <= a {
                 continue;
             }
-            let units = |x: usize| match mode {
-                View::Bitmap => x as f32 * cell,
-                View::Binary => (x + x / 8) as f32 * cw,
-                View::Text => (x / 8) as f32 * cw,
-                _ => (x / 8) as f32 * gap,
+            let top = data.top() + y as f32 * dy;
+            let bottom = data.top() + (y + 1) as f32 * dy;
+            let rect_at = |x0: f32, x1: f32| {
+                Rect::from_min_max(pos2(data.left() + x0, top), pos2(data.left() + x1, bottom))
             };
-            let right = if bitmap || matches!(mode, View::Binary) {
-                b
-            } else {
-                b.div_ceil(8) * 8
-            };
-            let rect = Rect::from_min_size(
-                data.min + vec2(units(a), y as f32 * dy),
-                vec2((units(right) - units(a)).max(2.), dy.max(2.)),
-            );
-            let highlight = |rect: Rect| {
-                p.rect_filled(rect, 0., Color::from_rgba_unmultiplied(253, 148, 36, 60));
-                p.rect_stroke(
-                    rect,
-                    0.,
-                    Stroke::new(1., Color::from_rgb(236, 120, 20)),
-                    egui::StrokeKind::Outside,
-                );
-            };
+            if bitmap {
+                bands.push(rect_at(a as f32 * cell, b as f32 * cell));
+                continue;
+            }
+            if matches!(mode, View::Binary) {
+                let Some(row) = binary_lines.get(y).and_then(|line| line.rows.first()) else {
+                    continue;
+                };
+                for byte in a / 8..b.div_ceil(8) {
+                    let left = row.x_offset(a.max(byte * 8) + byte);
+                    let right = row.x_offset(b.min(byte * 8 + 8) + byte);
+                    if right > left {
+                        highlight(rect_at(left, right));
+                    }
+                }
+                continue;
+            }
+            let step = if matches!(mode, View::Text) { cw } else { gap };
+            let right = b.div_ceil(8) * 8;
+            let rect = rect_at((a / 8) as f32 * step, (right / 8) as f32 * step);
             highlight(rect);
             if ascii {
                 highlight(Rect::from_min_size(
@@ -925,6 +1022,9 @@ impl Tab {
                     vec2((right / 8 - a / 8) as f32 * cw, rect.height()),
                 ));
             }
+        }
+        if !bands.0.is_empty() {
+            ui.painter_at(outer).add(bands.outline(data.min));
         }
         Ok(())
     }

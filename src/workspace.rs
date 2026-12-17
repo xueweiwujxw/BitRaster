@@ -50,6 +50,7 @@ struct Tab {
     paint: Paint,
     form: Form,
     report: Arc<Output>,
+    analysis_form: Option<Form>,
     job: Option<Job>,
     follow: bool,
     last_check: Instant,
@@ -200,6 +201,7 @@ impl Tab {
             paint: Default::default(),
             form,
             report: Arc::new(Output::Empty),
+            analysis_form: None,
             job: None,
             follow: false,
             last_check: Instant::now(),
@@ -266,6 +268,7 @@ impl Tab {
         self.generation += 1;
         self.paint.wheel = Wheel::default();
         self.report = Arc::new(Output::Empty);
+        self.analysis_form = None;
         if let Some(j) = self.job.take() {
             j.stop.store(true, Ordering::Relaxed)
         }

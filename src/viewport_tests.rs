@@ -588,3 +588,180 @@ fn context_closing_an_inactive_file_retains_the_current_document() {
     assert_eq!(app.tabs.len(), 2);
     assert_eq!(app.tabs[app.index].doc.path, path);
 }
+
+#[test]
+fn selection_outline_never_overwrites_a_bit() {
+    let origin = pos2(120., 30.);
+    for &zoom in &ZOOMS {
+        let z = zoom as f32;
+        let mut bands = BitmapBands::default();
+        for y in 0..1100 {
+            let (a, b) = match y {
+                0 => (125, 128),
+                1099 => (0, 17),
+                _ => (0, 128),
+            };
+            bands.push(Rect::from_min_max(
+                origin + vec2(a as f32 * z, y as f32 * z),
+                origin + vec2(b as f32 * z, (y + 1) as f32 * z),
+            ));
+        }
+        assert_eq!(bands.0.len(), 3);
+        let mesh = bands.outline(origin);
+        assert!((16..=96).contains(&mesh.vertices.len()));
+        for quad in mesh.vertices.chunks_exact(4) {
+            let mut bounds = Rect::NOTHING;
+            for v in quad {
+                bounds.extend_with(v.pos);
+            }
+            assert!(bands.0.iter().all(|r| !r.intersect(bounds).is_positive()));
+        }
+    }
+}
+
+#[test]
+fn binary_caret_tracks_rendered_glyphs_across_scales() {
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        let (ctx, mut app) = wide_example();
+        ctx.set_pixels_per_point(scale);
+        let t = &mut app.tabs[0];
+        t.switch_view(1);
+        for _ in 0..3 {
+            menu_frame(&ctx, &mut app, vec![]);
+        }
+        let out = menu_frame(&ctx, &mut app, vec![]);
+        assert!((out.pixels_per_point - scale).abs() < 0.01);
+        let t = &app.tabs[0];
+        let spec = t.paint.key.unwrap().0;
+        let row = 3;
+        let expected = &t.paint.lines[row][t.unit().field_width()..];
+        let line = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == expected => Some(t),
+                _ => None,
+            })
+            .find(|t| t.pos.y > 0.)
+            .unwrap();
+        let run = &line.galley.rows[0];
+        let i = run.glyphs.len() - 1;
+        let left = line.pos.x + run.x_offset(i);
+        let right = line.pos.x + run.x_offset(i + 1);
+        let pt = pos2((left + right) / 2., line.pos.y + line.galley.size().y * 0.5);
+        assert_eq!(
+            binary_hit(&line.galley, (run.x_offset(8) + run.x_offset(9)) / 2.),
+            None
+        );
+        let out = click(&ctx, &mut app, pt, egui::PointerButton::Primary);
+        assert_eq!(
+            Some(app.tabs[0].caret),
+            spec.position(spec.cols - 1, row),
+            "DPI {scale}"
+        );
+        assert!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r)
+            if r.rect.contains(pt) && (r.rect.left()-left).abs()<0.01 && (r.rect.right()-right).abs()<0.01)),"DPI {scale}");
+    }
+}
+
+fn finish_analysis(ctx: &Context, t: &mut Tab) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while t.job.is_some() {
+        assert!(Instant::now() < deadline);
+        t.poll(ctx).unwrap();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn ber_failures_replace_results_and_remain_visible_on_hover() {
+    let (ctx, mut app) = example();
+    let t = &mut app.tabs[0];
+    t.form.action = 3;
+    t.form.reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/sample-128bit.bin");
+    t.start(Work::Analyze).unwrap();
+    finish_analysis(&ctx, t);
+    assert!(
+        matches!(t.report.as_ref(),Output::Quality(q) if q.all.n==32768 && q.uncompared==32768)
+    );
+    t.form.reference.clear();
+    t.start(Work::Analyze).unwrap();
+    assert!(matches!(t.report.as_ref(), Output::Analyzing));
+    finish_analysis(&ctx, t);
+    let Output::Failed(msg) = t.report.as_ref() else {
+        panic!()
+    };
+    let reason = msg.clone();
+    assert!(reason.contains("参考文件"));
+    for _ in 0..3 {
+        let out = menu_frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(pos2(441., 258.))],
+        );
+        label_point(&out, &reason);
+    }
+    let t = &mut app.tabs[0];
+    t.form.action = 4;
+    t.form.limit = 100;
+    t.start(Work::Analyze).unwrap();
+    finish_analysis(&ctx, t);
+    assert!(
+        matches!(t.report.as_ref(),Output::Failed(s) if s.contains("256") && s.contains("100"))
+    );
+    t.form.limit = 0;
+    t.start(Work::Analyze).unwrap();
+    finish_analysis(&ctx, t);
+    assert!(matches!(t.report.as_ref(),Output::Failed(s) if s.contains("PRBS")));
+    t.form.action = 2;
+    t.form.word = "??".into();
+    t.start(Work::Analyze).unwrap();
+    finish_analysis(&ctx, t);
+    assert!(matches!(t.report.as_ref(),Output::Failed(s) if s.contains("已知位")));
+    t.form.word = "D3A57C96".into();
+    t.discard_stale_analysis();
+    assert!(matches!(t.report.as_ref(), Output::Empty));
+    t.start(Work::Analyze).unwrap();
+    t.job.as_ref().unwrap().stop.store(true, Ordering::Relaxed);
+    finish_analysis(&ctx, t);
+    assert!(matches!(t.report.as_ref(), Output::Cancelled));
+}
+
+#[test]
+fn reference_ber_rejects_invalid_ranges_and_has_exact_segment_offsets() {
+    let (ctx, mut app) = example();
+    let t = &mut app.tabs[0];
+    t.form.action = 3;
+    t.form.reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/sample-128bit.bin");
+    for (tx, radius, limit, expected) in [
+        (32768, 0, 0, "TX"),
+        (32767, 1, 0, "129"),
+        (0, 0, 40000, "32768"),
+    ] {
+        t.form.tx = tx;
+        t.form.radius = radius;
+        t.form.limit = limit;
+        t.start(Work::Analyze).unwrap();
+        finish_analysis(&ctx, t);
+        assert!(matches!(t.report.as_ref(),Output::Failed(s) if s.contains(expected)));
+    }
+    t.set_origin(131);
+    t.form.limit = 1027;
+    t.start(Work::Analyze).unwrap();
+    finish_analysis(&ctx, t);
+    let Output::Quality(q) = t.report.as_ref() else {
+        panic!()
+    };
+    assert_eq!((q.all.n, q.fer.n, q.uncompared), (1027, 8, 0));
+    let mut next = 131;
+    for (i, b) in q.series.iter().enumerate() {
+        assert_eq!(q.segment_start(i), next);
+        next += b.n;
+    }
+    assert_eq!(next, 1158);
+    t.form.limit = 4096;
+    t.start(Work::Analyze).unwrap();
+    t.form.tx = 1;
+    finish_analysis(&ctx, t);
+    assert!(matches!(t.report.as_ref(), Output::Empty));
+}
